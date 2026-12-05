@@ -124,3 +124,13 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/reservation-aba.out"
           cat "$RUNNER_TEMP/reservation-aba.out"
           test -z "$(git status --porcelain)"
+      - name: Verify full-width version drain credits
+        run: |
+          set -euo pipefail
+          src=models/reservation-drain-credit.smt2
+          test "$(git hash-object "$src")" = b380fd4c95d932d00384cdf2adf70a12d4e54940
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/drain-credit.out" 2> "$RUNNER_TEMP/drain-credit.err"
+          test ! -s "$RUNNER_TEMP/drain-credit.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/drain-credit.out"
+          cat "$RUNNER_TEMP/drain-credit.out"
+          test -z "$(git status --porcelain)"
