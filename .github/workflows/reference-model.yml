@@ -42,3 +42,14 @@ jobs:
           cat "$RUNNER_TEMP/overflow.out"
           test -z "$(git status --porcelain)"
           echo 'CHECKED_I64_ABSTRACT_PASS obligations=6 mutants=2 positive_controls=1'
+      - name: Verify necessary and sufficient cancellation guards
+        run: |
+          set -euo pipefail
+          src=models/checked-i64-cancellation-refinement.smt2
+          test "$(git hash-object "$src")" = 72a31e49a4488fcc64033748e4f66780b25fff35
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/cancellation.out" 2> "$RUNNER_TEMP/cancellation.err"
+          test ! -s "$RUNNER_TEMP/cancellation.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cancellation.out"
+          cat "$RUNNER_TEMP/cancellation.out"
+          test -z "$(git status --porcelain)"
+          echo 'CHECKED_I64_CANCELLATION_PASS obligations=4 mutants=2 positive_controls=2'
