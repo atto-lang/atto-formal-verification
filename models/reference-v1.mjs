@@ -55,3 +55,32 @@ function vcTests(){
  return {comparisons:n,extra:6};
 }
 console.log(JSON.stringify({cases:vcTests(),evidence:'finite_host_model_only'}));
+
+// Exact finite signed-domain checked multiplication model. For constant d,
+// x*d is monotone (possibly decreasing), so extrema lie at interval endpoints.
+// This is a reference calculation, not a solver or compiler proof.
+function checkedMulInterval(bits,lo,hi,delta){
+ if(!Number.isInteger(bits)||bits<2||bits>64)throw Error("invalid signed width");
+ const parse=s=>{if(typeof s!=="string"||s.length>21||! /^-?(0|[1-9][0-9]*)$/.test(s)||s==="-0")throw Error("canonical integer");return BigInt(s)};
+ const l=parse(lo),h=parse(hi),d=parse(delta),min=-(1n<<BigInt(bits-1)),max=(1n<<BigInt(bits-1))-1n;
+ if([l,h,d].some(v=>v<min||v>max))throw Error("outside signed domain");
+ if(l>h)return {status:"vacuous",witness:null};
+ for(const x of [l,h])if(x*d<min||x*d>max)return {status:"counterexample",witness:String(x)};
+ return {status:"interval_verified",witness:null};
+}
+function mulTests(){
+ const check=(ok,m)=>{if(!ok)throw Error(m)};let comparisons=0;
+ for(let l=-8;l<=7;l++)for(let h=-8;h<=7;h++)for(let d=-8;d<=7;d++){
+  const r=checkedMulInterval(4,String(l),String(h),String(d));
+  const bad=[];for(let x=l;x<=h;x++)if(x*d< -8||x*d>7)bad.push(x);
+  check(r.status===(l>h?"vacuous":bad.length?"counterexample":"interval_verified"),"interval/enumeration mismatch");
+  check(bad.length?bad.includes(Number(r.witness)):r.witness===null,"invalid witness");
+  comparisons++;
+ }
+ check(checkedMulInterval(64,"-9223372036854775808","-9223372036854775808","-1").status==="counterexample","MIN times -1");
+ check(checkedMulInterval(64,"-9223372036854775808","9223372036854775807","0").status==="interval_verified","zero multiplier");
+ check(checkedMulInterval(64,"9223372036854775807","9223372036854775807","2").status==="counterexample","MAX times 2");
+ let rejected=0;for(const a of [[1,"0","0","0"],[4,"-9","0","1"],[4,"0","0","-0"],[4,"0","1","1)"]])try{checkedMulInterval(...a)}catch{rejected++}
+ check(rejected===4,"invalid domains");return {comparisons,extra:7};
+}
+console.log(JSON.stringify({checked_multiplication:mulTests(),evidence:"finite_host_model_only"}));
