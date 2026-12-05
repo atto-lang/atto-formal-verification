@@ -84,3 +84,32 @@ function mulTests(){
  check(rejected===4,"invalid domains");return {comparisons,extra:7};
 }
 console.log(JSON.stringify({checked_multiplication:mulTests(),evidence:"finite_host_model_only"}));
+
+// Proposed compiler-facing obligation envelope; site is a label, not an authenticated source binding.
+// Solver text reconciliation assumes an independently authenticated run; not a proof certificate.
+function compileObligation(o){
+ const keys=["version","kind","site","bits","lo","hi","delta"];
+ if(!o||typeof o!=="object"||Array.isArray(o)||Object.keys(o).length!==keys.length||keys.some(k=>!Object.hasOwn(o,k)))throw Error("obligation shape");
+ if(o.version!==1||o.kind!=="checked_signed_add"||typeof o.site!=="string"||! /^[A-Za-z0-9_.:-]{1,128}$/.test(o.site))throw Error("obligation identity");
+ return {site:o.site,kind:o.kind,...checkedAddVC(o.bits,o.lo,o.hi,o.delta)};
+}
+function reconcileSolver(o,stdout){
+ const model=compileObligation(o);
+ if(typeof stdout!=="string"||stdout.length>1024)return {status:"invalid_solver_output"};
+ const words=stdout.trim().split(/\s+/);
+ if(words.length!==2||words.some(w=>!["sat","unsat","unknown"].includes(w)))return {status:"invalid_solver_output"};
+ if(words.includes("unknown"))return {status:"unknown"};
+ const pair=words.join(" ");
+ const expected={vacuous:"unsat unsat",counterexample:"sat sat",interval_verified:"sat unsat"}[model.status];
+ if(pair!==expected)return {status:"disagreement"};
+ return {status:model.status==="interval_verified"?"solver_agrees":model.status,site:model.site,witness:model.witness};
+}
+function obligationTests(){
+ const check=(x,m)=>{if(!x)throw Error(m)};
+ const o={version:1,kind:"checked_signed_add",site:"main.bb0.i1",bits:8,lo:"-128",hi:"126",delta:"1"};
+ const samples=[[o,"sat unsat","solver_agrees"],[{...o,hi:"127"},"sat sat","counterexample"],[{...o,lo:"1",hi:"0"},"unsat unsat","vacuous"],[o,"sat unknown","unknown"],[o,"sat sat","disagreement"],[o,"unsat sat","disagreement"],[o,"sat unsat\n(error bad)","invalid_solver_output"],[o,"sat","invalid_solver_output"],[o,"sat unsat sat","invalid_solver_output"]];
+ for(const [x,s,w] of samples)check(reconcileSolver(x,s).status===w,"solver classification");
+ let rejects=0;for(const x of [{...o,extra:true},{...o,site:"\n"},{...o,version:2},{...o,kind:"unchecked_add"},{...o,delta:1}])try{compileObligation(x)}catch{rejects++}check(rejects===5,"strict shape");
+ return 14;
+}
+console.log(JSON.stringify({cases:obligationTests(),evidence:'finite_host_model_only'}));
