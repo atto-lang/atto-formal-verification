@@ -164,3 +164,13 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/physical-backing.out"
           cat "$RUNNER_TEMP/physical-backing.out"
           test -z "$(git status --porcelain)"
+      - name: Verify pin debt and physical quiescence
+        run: |
+          set -euo pipefail
+          src=models/pin-quiescence.smt2
+          test "$(git hash-object "$src")" = 18ecbd9c859f933cba8e1daade047ec83490d061
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/pin-quiescence.out" 2> "$RUNNER_TEMP/pin-quiescence.err"
+          test ! -s "$RUNNER_TEMP/pin-quiescence.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/pin-quiescence.out"
+          cat "$RUNNER_TEMP/pin-quiescence.out"
+          test -z "$(git status --porcelain)"
