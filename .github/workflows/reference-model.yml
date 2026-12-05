@@ -86,3 +86,14 @@ jobs:
           cat "$RUNNER_TEMP/store-generation.out"
           test -z "$(git status --porcelain)"
           echo 'STORE_GENERATION_ABSTRACT_PASS obligations=6 mutants=2 positive_controls=1'
+      - name: Verify aggregate quota and incarnation composition
+        run: |
+          set -euo pipefail
+          src=models/store-quota-generation-composition.smt2
+          test "$(git hash-object "$src")" = 9818ed4234a7d6ce13d0bc494fe14c059c8fc4ad
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/store-composition.out" 2> "$RUNNER_TEMP/store-composition.err"
+          test ! -s "$RUNNER_TEMP/store-composition.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/store-composition.out"
+          cat "$RUNNER_TEMP/store-composition.out"
+          test -z "$(git status --porcelain)"
+          echo 'STORE_QUOTA_GENERATION_COMPOSITION_ABSTRACT_PASS obligations=6 mutants=2 positive_controls=1'
