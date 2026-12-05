@@ -174,3 +174,13 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/pin-quiescence.out"
           cat "$RUNNER_TEMP/pin-quiescence.out"
           test -z "$(git status --porcelain)"
+      - name: Verify full-width affine pin receipts
+        run: |
+          set -euo pipefail
+          src=models/affine-pin-receipts.smt2
+          test "$(git hash-object "$src")" = 7a1d2cbe8e0b4a9cb86da3e8e73046047b729d05
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/affine-pin.out" 2> "$RUNNER_TEMP/affine-pin.err"
+          test ! -s "$RUNNER_TEMP/affine-pin.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/affine-pin.out"
+          cat "$RUNNER_TEMP/affine-pin.out"
+          test -z "$(git status --porcelain)"
