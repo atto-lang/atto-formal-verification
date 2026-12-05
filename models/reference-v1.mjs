@@ -90,8 +90,9 @@ console.log(JSON.stringify({checked_multiplication:mulTests(),evidence:"finite_h
 function compileObligation(o){
  const keys=["version","kind","site","bits","lo","hi","delta"];
  if(!o||typeof o!=="object"||Array.isArray(o)||Object.keys(o).length!==keys.length||keys.some(k=>!Object.hasOwn(o,k)))throw Error("obligation shape");
- if(o.version!==1||o.kind!=="checked_signed_add"||typeof o.site!=="string"||! /^[A-Za-z0-9_.:-]{1,128}$/.test(o.site))throw Error("obligation identity");
- return {site:o.site,kind:o.kind,...checkedAddVC(o.bits,o.lo,o.hi,o.delta)};
+ if(o.version!==1||!["checked_signed_add","checked_signed_mul"].includes(o.kind)||typeof o.site!=="string"||! /^[A-Za-z0-9_.:-]{1,128}$/.test(o.site))throw Error("obligation identity");
+ const build=o.kind==="checked_signed_add"?checkedAddVC:checkedMulVC;
+ return {site:o.site,kind:o.kind,...build(o.bits,o.lo,o.hi,o.delta)};
 }
 function reconcileSolver(o,stdout){
  const model=compileObligation(o);
@@ -113,3 +114,37 @@ function obligationTests(){
  return 14;
 }
 console.log(JSON.stringify({cases:obligationTests(),evidence:'finite_host_model_only'}));
+
+// Constant multiplication is linear integer arithmetic; a variable-by-variable
+// product is deliberately outside this QF_LIA envelope.
+function checkedMulVC(bits,lo,hi,delta){
+ const result=checkedMulInterval(bits,lo,hi,delta);
+ const lit=x=>{const n=BigInt(x);return n<0n?"(- "+(-n)+")":String(n)};
+ const min=-(1n<<BigInt(bits-1)),max=(1n<<BigInt(bits-1))-1n;
+ const pre="(and (<= "+lit(lo)+" x) (<= x "+lit(hi)+"))";
+ const product="(* "+lit(delta)+" x)";
+ const smt="(set-logic QF_LIA)\n(declare-const x Int)\n(assert "+pre+")\n(check-sat)\n(push 1)\n(assert (or (< "+product+" "+lit(min)+") (> "+product+" "+lit(max)+")))\n(check-sat)\n(pop 1)\n";
+ return {...result,smt};
+}
+function mulObligationTests(){
+ const check=(x,m)=>{if(!x)throw Error(m)};
+ const base={version:1,kind:"checked_signed_mul",site:"main.bb0.i2",bits:8,lo:"-64",hi:"63",delta:"2"};
+ const samples=[
+  [base,"sat unsat","solver_agrees"],
+  [{...base,hi:"64"},"sat sat","counterexample"],
+  [{...base,lo:"-128",hi:"127",delta:"0"},"sat unsat","solver_agrees"],
+  [{...base,lo:"-128",delta:"-1"},"sat sat","counterexample"],
+  [{...base,lo:"1",hi:"0"},"unsat unsat","vacuous"],
+  [base,"sat unknown","unknown"],[base,"sat sat","disagreement"],
+  [base,"sat unsat\n(error bad)","invalid_solver_output"]
+ ];
+ for(const [o,reply,want] of samples)check(reconcileSolver(o,reply).status===want,"mul solver classification");
+ const vc=compileObligation({...base,delta:"-2"});
+ check(vc.smt.includes("(* (- 2) x)"),"negative coefficient");
+ const max=compileObligation({...base,bits:64,lo:"9223372036854775807",hi:"9223372036854775807",delta:"2"});
+ check(max.status==="counterexample"&&max.witness==="9223372036854775807","exact max");
+ let rejected=0;for(const delta of ["-0","1)","128"])try{compileObligation({...base,delta})}catch{rejected++}
+ check(rejected===3,"invalid coefficient");
+ return 13;
+}
+console.log(JSON.stringify({checked_mul_obligations:mulObligationTests(),evidence:"finite_host_model_only"}));
