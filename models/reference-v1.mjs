@@ -26,3 +26,32 @@ function formalTest(){
  assert(rejected===4,"invalid models");return 9;
 }
 console.log(JSON.stringify({cases:formalTest(),evidence:'finite_host_model_only'}));
+
+// SMT-LIB QF_LIA generator; separate precondition feasibility and violation query. Solver not executed.
+function checkedAddVC(bits,lo,hi,delta){
+ if(!Number.isInteger(bits)||bits<2||bits>64)throw Error("invalid signed width");
+ const parse=s=>{if(typeof s!=="string"||s.length>21||! /^-?(0|[1-9][0-9]*)$/.test(s)||s==="-0")throw Error("canonical integer");return BigInt(s)};
+ const l=parse(lo),h=parse(hi),d=parse(delta),min=-(1n<<BigInt(bits-1)),max=(1n<<BigInt(bits-1))-1n;
+ if(l<min||l>max||h<min||h>max||d<min||d>max)throw Error("outside signed domain");
+ const lit=x=>x<0n?`(- ${-x})`:String(x);
+ const pre=`(and (<= ${lit(l)} x) (<= x ${lit(h)}))`,sum=`(+ x ${lit(d)})`;
+ const smt=`(set-logic QF_LIA)\n(declare-const x Int)\n(assert ${pre})\n(check-sat)\n(push 1)\n(assert (or (< ${sum} ${lit(min)}) (> ${sum} ${lit(max)})))\n(check-sat)\n(pop 1)\n`;
+ const status=l>h?"vacuous":l+d<min||h+d>max?"counterexample":"interval_verified";
+ const witness=status==="counterexample"?String(l+d<min?l:h):null;
+ return {smt,status,witness};
+}
+function vcTests(){
+ const check=(x,m)=>{if(!x)throw Error(m)};
+ let n=0;for(let lo=-8;lo<=7;lo++)for(let hi=-8;hi<=7;hi++)for(let d=-8;d<=7;d++){
+  const r=checkedAddVC(4,String(lo),String(hi),String(d));
+  const eligible=Array.from({length:16},(_,i)=>i-8).filter(x=>lo<=x&&x<=hi);
+  const bad=eligible.filter(x=>x+d< -8||x+d>7);
+  check(r.status===(!eligible.length?"vacuous":bad.length?"counterexample":"interval_verified"),"enumeration agreement");
+  if(bad.length)check(bad.includes(Number(r.witness)),"witness");n++;
+ }
+ const r=checkedAddVC(64,"9223372036854775807","9223372036854775807","1");check(r.status==="counterexample"&&r.smt.includes("9223372036854775807"),"exact i64 boundary");
+ check(checkedAddVC(64,"-9223372036854775808","-9223372036854775808","-1").status==="counterexample","i64 min");
+ let rejects=0;for(const a of [[1,"0","1","1"],[4,"-9","1","0"],[4,"0","1","0)"],[4,"-0","1","0"]])try{checkedAddVC(...a)}catch{rejects++}check(rejects===4,"invalid inputs");
+ return {comparisons:n,extra:6};
+}
+console.log(JSON.stringify({cases:vcTests(),evidence:'finite_host_model_only'}));
