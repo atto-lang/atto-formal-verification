@@ -144,3 +144,13 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/retirement-identity.out"
           cat "$RUNNER_TEMP/retirement-identity.out"
           test -z "$(git status --porcelain)"
+      - name: Verify full-width serialized receipt refunds
+        run: |
+          set -euo pipefail
+          src=models/refund-commutativity.smt2
+          test "$(git hash-object "$src")" = bc791edb480c32d1d42d0916a590707688d1170e
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/refund-commute.out" 2> "$RUNNER_TEMP/refund-commute.err"
+          test ! -s "$RUNNER_TEMP/refund-commute.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/refund-commute.out"
+          cat "$RUNNER_TEMP/refund-commute.out"
+          test -z "$(git status --porcelain)"
