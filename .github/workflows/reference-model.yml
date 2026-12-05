@@ -184,3 +184,13 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/affine-pin.out"
           cat "$RUNNER_TEMP/affine-pin.out"
           test -z "$(git status --porcelain)"
+      - name: Verify local trap refund with live peer Stores
+        run: |
+          set -euo pipefail
+          src=models/store-trap-locality.smt2
+          test "$(git hash-object "$src")" = 1c6a6f8ea72d71763de147318c6ef987922344cc
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/store-trap.out" 2> "$RUNNER_TEMP/store-trap.err"
+          test ! -s "$RUNNER_TEMP/store-trap.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/store-trap.out"
+          cat "$RUNNER_TEMP/store-trap.out"
+          test -z "$(git status --porcelain)"
