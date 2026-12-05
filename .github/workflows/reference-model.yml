@@ -154,3 +154,13 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/refund-commute.out"
           cat "$RUNNER_TEMP/refund-commute.out"
           test -z "$(git status --porcelain)"
+      - name: Verify backing bytes covered until physical quiescence
+        run: |
+          set -euo pipefail
+          src=models/physical-backing-refinement.smt2
+          test "$(git hash-object "$src")" = a18cb4e16e5d7ee5eb3551b40c4b9bc10d74de86
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/physical-backing.out" 2> "$RUNNER_TEMP/physical-backing.err"
+          test ! -s "$RUNNER_TEMP/physical-backing.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/physical-backing.out"
+          cat "$RUNNER_TEMP/physical-backing.out"
+          test -z "$(git status --porcelain)"
