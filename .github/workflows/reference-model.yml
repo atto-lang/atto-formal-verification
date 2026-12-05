@@ -104,3 +104,13 @@ jobs:
           test "$(git hash-object "$src")" = 5cb6d09fed0a4fab589b61d00e093923cd382963
           timeout 60s node "$src"
           test -z "$(git status --porcelain)"
+      - name: Verify full-width reservation and version word arithmetic
+        run: |
+          set -euo pipefail
+          src=models/reservation-word-arithmetic.smt2
+          test "$(git hash-object "$src")" = 052f5cea589e18a4d6cb06992f854723f12d8d68
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/reservation-word.out" 2> "$RUNNER_TEMP/reservation-word.err"
+          test ! -s "$RUNNER_TEMP/reservation-word.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/reservation-word.out"
+          cat "$RUNNER_TEMP/reservation-word.out"
+          test -z "$(git status --porcelain)"
