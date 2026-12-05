@@ -114,3 +114,13 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/reservation-word.out"
           cat "$RUNNER_TEMP/reservation-word.out"
           test -z "$(git status --porcelain)"
+      - name: Verify reservation refund ABA identity fence
+        run: |
+          set -euo pipefail
+          src=models/reservation-aba.smt2
+          test "$(git hash-object "$src")" = 806dc62e387116591b4010652549493ec778fff5
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/reservation-aba.out" 2> "$RUNNER_TEMP/reservation-aba.err"
+          test ! -s "$RUNNER_TEMP/reservation-aba.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/reservation-aba.out"
+          cat "$RUNNER_TEMP/reservation-aba.out"
+          test -z "$(git status --porcelain)"
