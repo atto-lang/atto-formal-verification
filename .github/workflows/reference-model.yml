@@ -97,3 +97,10 @@ jobs:
           cat "$RUNNER_TEMP/store-composition.out"
           test -z "$(git status --porcelain)"
           echo 'STORE_QUOTA_GENERATION_COMPOSITION_ABSTRACT_PASS obligations=6 mutants=2 positive_controls=1'
+      - name: Replay bounded CAS reservation histories
+        run: |
+          set -euo pipefail
+          src=models/reservation-cas-history.mjs
+          test "$(git hash-object "$src")" = 5cb6d09fed0a4fab589b61d00e093923cd382963
+          timeout 60s node "$src"
+          test -z "$(git status --porcelain)"
