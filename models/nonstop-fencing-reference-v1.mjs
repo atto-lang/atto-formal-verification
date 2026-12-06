@@ -6,8 +6,14 @@ const unique = (xs, key) => new Set(xs.map(x => x[key])).size === xs.length;
 const vote = (voter, candidate="n1", term=1, persisted=true, fresh=true) => ({voter,candidate,term,persisted,fresh});
 const ack = (replica, term=1, index=1, durable=true) => ({replica,term,index,durable});
 export function electionOK(c, leader, term) {
-  if (!c || !Array.isArray(c.votes) || !MEMBERS.includes(leader) || !Number.isSafeInteger(term) || term < 1 || !unique(c.votes,"voter")) return false;
-  return c.votes.filter(v => MEMBERS.includes(v.voter) && v.candidate===leader && v.term===term && v.persisted===true && v.fresh===true).length >= QUORUM;
+  if (!c || !Array.isArray(c.votes) || !MEMBERS.includes(leader) ||
+      !Number.isSafeInteger(term) || term < 1) return false;
+  if (c.votes.some(v => !v || !MEMBERS.includes(v.voter) || !MEMBERS.includes(v.candidate) ||
+      !Number.isSafeInteger(v.term) || v.term < 1 ||
+      typeof v.persisted !== "boolean" || typeof v.fresh !== "boolean")) return false;
+  if (!unique(c.votes,"voter")) return false;
+  return c.votes.filter(v => v.candidate===leader && v.term===term &&
+    v.persisted===true && v.fresh===true).length >= QUORUM;
 }
 export function leadersFromVoteJournal(journal, term) {
   if (!Array.isArray(journal) || !Number.isSafeInteger(term) || term < 1) return [];
@@ -22,8 +28,14 @@ export function leadersFromVoteJournal(journal, term) {
     v.persisted===true && v.fresh===true).length >= QUORUM);
 }
 export function commitOK(c, election, leader, term, index) {
-  if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) || !Number.isSafeInteger(index) || index < 1 || !unique(c.acks,"replica")) return false;
-  return c.acks.filter(a => MEMBERS.includes(a.replica) && a.term===term && a.index>=index && a.durable===true).length >= QUORUM;
+  if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) ||
+      !Number.isSafeInteger(index) || index < 1) return false;
+  if (c.acks.some(a => !a || !MEMBERS.includes(a.replica) ||
+      !Number.isSafeInteger(a.term) || a.term < 1 ||
+      !Number.isSafeInteger(a.index) || a.index < 1 ||
+      typeof a.durable !== "boolean")) return false;
+  if (!unique(c.acks,"replica")) return false;
+  return c.acks.filter(a => a.term===term && a.index>=index && a.durable===true).length >= QUORUM;
 }
 export function jointQuorumOK(acks, oldMembers, newMembers) {
   const validMembers = xs => Array.isArray(xs) && xs.length > 0 &&
@@ -74,6 +86,8 @@ export function run() {
   }
   const duplicateVotes={votes:[vote("n1"),vote("n2"),vote("n2")]};
   assert.equal(electionOK(duplicateVotes,"n1",1),false);
+  assert.equal(electionOK({votes:[null,vote("n2")]}, "n1", 1),false,"malformed vote records are rejected");
+  assert.equal(electionOK({votes:[vote("outsider"),vote("n2")]}, "n1", 1),false,"non-member voters are rejected");
   assert.equal(duplicateVotes.votes.length>=2,true); mutants++;
   const ballot=[id=>null, id=>vote(id,"n1"), id=>vote(id,"n2")];
   for(let a=0;a<3;a++) for(let b=0;b<3;b++) for(let c=0;c<3;c++) {
@@ -110,6 +124,8 @@ export function run() {
   }
   const duplicateAcks={acks:[ack("n1"),ack("n1")]};
   assert.equal(commitOK(duplicateAcks,election,"n1",1,1),false);
+  assert.equal(commitOK({acks:[null,ack("n2")]},election,"n1",1,1),false,"malformed acknowledgements are rejected");
+  assert.equal(commitOK({acks:[ack("outsider"),ack("n2")]},election,"n1",1,1),false,"non-member replicas are rejected");
   assert.equal(duplicateAcks.acks.length>=2,true); mutants++;
   for(let current=1;current<=4;current++) for(let next=1;next<=5;next++) {
     const sink={epoch:current,owner:"n1"}, cert={votes:[vote("n1","n2",2),vote("n2","n2",2)]};
