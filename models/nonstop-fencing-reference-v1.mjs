@@ -10,21 +10,34 @@ export function electionOK(c, leader, term) {
   return c.votes.filter(v => MEMBERS.includes(v.voter) && v.candidate===leader && v.term===term && v.persisted===true && v.fresh===true).length >= QUORUM;
 }
 export function leadersFromVoteJournal(journal, term) {
-  if (!Array.isArray(journal)) return [];
+  if (!Array.isArray(journal) || !Number.isSafeInteger(term) || term < 1) return [];
+  if (journal.some(v => !v || !MEMBERS.includes(v.voter) || !MEMBERS.includes(v.candidate) ||
+      !Number.isSafeInteger(v.term) || v.term < 1 ||
+      typeof v.persisted !== "boolean" || typeof v.fresh !== "boolean")) return [];
   const keys = journal.map(v => String(v.term) + ":" + v.voter);
   if (new Set(keys).size !== keys.length) return [];
-  const candidates = [...new Set(journal.filter(v => MEMBERS.includes(v.voter) && v.term===term && v.persisted===true && v.fresh===true).map(v => v.candidate))];
-  return candidates.filter(candidate => journal.filter(v => v.voter && v.candidate===candidate && v.term===term && v.persisted===true && v.fresh===true).length >= QUORUM);
+  const candidates = [...new Set(journal.filter(v => v.term===term && v.persisted===true && v.fresh===true).map(v => v.candidate))];
+  return candidates.filter(candidate => journal.filter(v => MEMBERS.includes(v.voter) &&
+    MEMBERS.includes(v.candidate) && v.candidate===candidate && v.term===term &&
+    v.persisted===true && v.fresh===true).length >= QUORUM);
 }
 export function commitOK(c, election, leader, term, index) {
   if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) || !Number.isSafeInteger(index) || index < 1 || !unique(c.acks,"replica")) return false;
   return c.acks.filter(a => MEMBERS.includes(a.replica) && a.term===term && a.index>=index && a.durable===true).length >= QUORUM;
 }
 export function jointQuorumOK(acks, oldMembers, newMembers) {
-  if (!Array.isArray(acks) || !Array.isArray(oldMembers) || !Array.isArray(newMembers) || !unique(acks,"replica")) return false;
-  const valid=acks.filter(a=>a.durable===true && Number.isSafeInteger(a.term) && a.term>0 && Number.isSafeInteger(a.index) && a.index>0);
+  const validMembers = xs => Array.isArray(xs) && xs.length > 0 &&
+    xs.every(x => typeof x === "string" && x.length > 0) && new Set(xs).size === xs.length;
+  if (!Array.isArray(acks) || !validMembers(oldMembers) || !validMembers(newMembers) ||
+      !unique(acks,"replica")) return false;
+  if (acks.some(a => !a || typeof a.replica !== "string" ||
+      !Number.isSafeInteger(a.term) || a.term < 1 ||
+      !Number.isSafeInteger(a.index) || a.index < 1 ||
+      typeof a.durable !== "boolean")) return false;
+  const valid=acks.filter(a=>a.durable===true);
   const oldNeed=Math.floor(oldMembers.length/2)+1, newNeed=Math.floor(newMembers.length/2)+1;
-  return oldMembers.length>0 && newMembers.length>0 && valid.filter(a=>oldMembers.includes(a.replica)).length>=oldNeed && valid.filter(a=>newMembers.includes(a.replica)).length>=newNeed;
+  return valid.filter(a=>oldMembers.includes(a.replica)).length>=oldNeed &&
+    valid.filter(a=>newMembers.includes(a.replica)).length>=newNeed;
 }
 export function recoverCommitted(log, commitIndex) {
   if (!Array.isArray(log) || !Number.isSafeInteger(commitIndex) || commitIndex<0 || commitIndex>log.length) return null;
@@ -34,17 +47,20 @@ export function recoverCommitted(log, commitIndex) {
   }
   return log.slice(0,commitIndex);
 }
-export function advanceFence(sink, election, leader, term) {
+// Raft term and actor ownership epoch are deliberately separate domains.
+export function advanceFence(sink, election, leader, term, ownershipEpoch) {
   if (!electionOK(election,leader,term)) return false;
-  if (!Number.isSafeInteger(sink.epoch) || sink.epoch < 0 || term <= sink.epoch) return false;
-  sink.epoch=term; sink.owner=leader; return true;
+  if (!sink || !Number.isSafeInteger(sink.epoch) || sink.epoch < 0 ||
+      !Number.isSafeInteger(ownershipEpoch) || ownershipEpoch <= sink.epoch) return false;
+  sink.epoch=ownershipEpoch; sink.owner=leader; return true;
 }
-export function effect(sink, election, certificate, leader, term, index, cmd, ledger) {
-  if (sink.epoch!==term || sink.owner!==leader) return {ok:false,why:"stale-fence"};
+export function effect(sink, election, certificate, leader, term, ownershipEpoch, index, cmd, ledger) {
+  if (!sink || sink.epoch!==ownershipEpoch || sink.owner!==leader) return {ok:false,why:"stale-fence"};
   if (!commitOK(certificate,election,leader,term,index)) return {ok:false,why:"no-durable-quorum"};
-  const fields=["tenant","actor","incarnation","id","hash"];
-  if (!cmd || !fields.every(k=>typeof cmd[k]==="string" && cmd[k].length>0)) return {ok:false,why:"bad-command"};
-  const key=JSON.stringify(fields.slice(0,4).map(k=>cmd[k])), old=ledger.get(key);
+  const identity=["tenant","cluster","namespace","actor","incarnation","id"];
+  const fields=[...identity,"hash"];
+  if (!cmd || !fields.every(k=>typeof cmd[k]==="string" && k in cmd && cmd[k].length>0)) return {ok:false,why:"bad-command"};
+  const key=JSON.stringify(identity.map(k=>cmd[k])), old=ledger.get(key);
   if (old) return old.hash===cmd.hash ? {ok:true,duplicate:true,result:old.result} : {ok:false,why:"id-payload-conflict"};
   ledger.set(key,{hash:cmd.hash,result:cmd.result}); return {ok:true,duplicate:false,result:cmd.result};
 }
@@ -68,6 +84,8 @@ export function run() {
   const impossibleSplit=[vote("n1","n1"),vote("n2","n1"),vote("n2","n2"),vote("n3","n2")];
   assert.deepEqual(leadersFromVoteJournal(impossibleSplit,1),[]);
   assert.ok(impossibleSplit.filter(v=>v.candidate==="n1").length>=2 && impossibleSplit.filter(v=>v.candidate==="n2").length>=2,"negative control: ignoring one-vote-per-term admits two apparent majorities");
+  assert.deepEqual(leadersFromVoteJournal([vote("n1","n1"),vote("intruder-a","n1"),vote("intruder-b","n1")],1),[],"outsider votes cannot form a quorum");
+  assert.deepEqual(leadersFromVoteJournal([vote("n1","outside"),vote("n2","outside")],1),[],"non-member candidate rejected");
   mutants++;
   const oldGroup=["n1","n2","n3"], newGroup=["n2","n3","n4"];
   for(let mask=0;mask<16;mask++) {
@@ -77,7 +95,10 @@ export function run() {
   }
   const oldOnlyMajority=[ack("n1",2,7,true),ack("n2",2,7,true)];
   assert.equal(jointQuorumOK(oldOnlyMajority,oldGroup,newGroup),false);
-  assert.equal(oldOnlyMajority.filter(a=>oldGroup.includes(a.replica)).length>=2,true); mutants++;
+  assert.equal(oldOnlyMajority.filter(a=>oldGroup.includes(a.replica)).length>=2,true);
+  assert.equal(jointQuorumOK(oldOnlyMajority,["n1","n1"],newGroup),false,"duplicate old membership rejected");
+  assert.equal(jointQuorumOK(oldOnlyMajority,oldGroup,["n2","n2"]),false,"duplicate new membership rejected");
+  mutants++;
   const committedLog=[{index:1,term:1,durableReplicas:["n1","n2"]},{index:2,term:1,durableReplicas:["n1"]}];
   assert.deepEqual(recoverCommitted(committedLog,1),committedLog.slice(0,1)); recoveryCases++;
   assert.equal(recoverCommitted(committedLog,2),null); recoveryCases++;
@@ -91,17 +112,25 @@ export function run() {
   assert.equal(commitOK(duplicateAcks,election,"n1",1,1),false);
   assert.equal(duplicateAcks.acks.length>=2,true); mutants++;
   for(let current=1;current<=4;current++) for(let next=1;next<=5;next++) {
-    const sink={epoch:current,owner:"n1"}, cert={votes:[vote("n1","n2",next),vote("n2","n2",next)]};
-    assert.equal(advanceFence(sink,cert,"n2",next),next>current); fences++;
+    const sink={epoch:current,owner:"n1"}, cert={votes:[vote("n1","n2",2),vote("n2","n2",2)]};
+    assert.equal(advanceFence(sink,cert,"n2",2,next),next>current); fences++;
     if(next<current) mutants++;
   }
   const sink={epoch:1,owner:"n1"}, cert={acks:[ack("n1"),ack("n2")]}, ledger=new Map();
-  const cmd={tenant:"t1",actor:"payments",incarnation:"i1",id:"c1",hash:"sha256:abc",result:"receipt"};
-  assert.deepEqual(effect(sink,election,cert,"n1",1,1,cmd,ledger),{ok:true,duplicate:false,result:"receipt"});
-  assert.deepEqual(effect(sink,election,cert,"n1",1,1,cmd,ledger),{ok:true,duplicate:true,result:"receipt"}); effects++; mutants++;
-  assert.equal(effect(sink,election,cert,"n1",1,1,{...cmd,hash:"sha256:other"},ledger).why,"id-payload-conflict"); effects++;
-  assert.equal(effect(sink,election,cert,"n2",2,1,cmd,ledger).why,"stale-fence"); effects++;
-  assert.equal(effect(sink,election,{acks:[ack("n1")]},"n1",1,1,{...cmd,id:"c2"},ledger).why,"no-durable-quorum"); effects++;
+  const cmd={tenant:"t1",cluster:"cluster-a",namespace:"payments",actor:"account",incarnation:"i1",id:"c1",hash:"sha256:abc",result:"receipt"};
+  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,cmd,ledger),{ok:true,duplicate:false,result:"receipt"});
+  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,cmd,ledger),{ok:true,duplicate:true,result:"receipt"});
+  effects++; mutants++;
+  assert.equal(effect(sink,election,cert,"n1",1,1,1,{...cmd,hash:"sha256:other"},ledger).why,"id-payload-conflict");
+  effects++;
+  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,{...cmd,namespace:"orders"},ledger),{ok:true,duplicate:false,result:"receipt"},"same request ID in another namespace must not collide");
+  effects++;
+  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,{...cmd,cluster:"cluster-b"},ledger),{ok:true,duplicate:false,result:"receipt"},"same request ID in another cluster must not collide");
+  effects++;
+  assert.equal(effect(sink,election,cert,"n2",2,2,1,cmd,ledger).why,"stale-fence");
+  effects++;
+  assert.equal(effect(sink,election,{acks:[ack("n1")]},"n1",1,1,1,{...cmd,id:"c2"},ledger).why,"no-durable-quorum");
+  effects++;
   const report={status:"PASS",electionCases:elections,competingLeaderCases,jointMembershipCases:jointCases,recoveryCases,commitCases:commits,fenceCases:fences,effectCases:effects,negativeMutationWitnesses:mutants,total:elections+competingLeaderCases+commits+jointCases+recoveryCases+fences+effects};
   console.log(JSON.stringify(report)); console.log("PASS: finite reference checks only; runtime and unbounded consensus proof remain NOT_ESTABLISHED.");
   return report;
