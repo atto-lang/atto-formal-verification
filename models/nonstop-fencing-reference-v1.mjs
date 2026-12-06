@@ -20,6 +20,20 @@ export function commitOK(c, election, leader, term, index) {
   if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) || !Number.isSafeInteger(index) || index < 1 || !unique(c.acks,"replica")) return false;
   return c.acks.filter(a => MEMBERS.includes(a.replica) && a.term===term && a.index>=index && a.durable===true).length >= QUORUM;
 }
+export function jointQuorumOK(acks, oldMembers, newMembers) {
+  if (!Array.isArray(acks) || !Array.isArray(oldMembers) || !Array.isArray(newMembers) || !unique(acks,"replica")) return false;
+  const valid=acks.filter(a=>a.durable===true && Number.isSafeInteger(a.term) && a.term>0 && Number.isSafeInteger(a.index) && a.index>0);
+  const oldNeed=Math.floor(oldMembers.length/2)+1, newNeed=Math.floor(newMembers.length/2)+1;
+  return oldMembers.length>0 && newMembers.length>0 && valid.filter(a=>oldMembers.includes(a.replica)).length>=oldNeed && valid.filter(a=>newMembers.includes(a.replica)).length>=newNeed;
+}
+export function recoverCommitted(log, commitIndex) {
+  if (!Array.isArray(log) || !Number.isSafeInteger(commitIndex) || commitIndex<0 || commitIndex>log.length) return null;
+  for(let i=0;i<commitIndex;i++) {
+    const entry=log[i];
+    if (!entry || entry.index!==i+1 || !Number.isSafeInteger(entry.term) || entry.term<1 || !Array.isArray(entry.durableReplicas) || new Set(entry.durableReplicas).size!==entry.durableReplicas.length || entry.durableReplicas.filter(n=>MEMBERS.includes(n)).length<QUORUM) return null;
+  }
+  return log.slice(0,commitIndex);
+}
 export function advanceFence(sink, election, leader, term) {
   if (!electionOK(election,leader,term)) return false;
   if (!Number.isSafeInteger(sink.epoch) || sink.epoch < 0 || term <= sink.epoch) return false;
@@ -35,7 +49,7 @@ export function effect(sink, election, certificate, leader, term, index, cmd, le
   ledger.set(key,{hash:cmd.hash,result:cmd.result}); return {ok:true,duplicate:false,result:cmd.result};
 }
 export function run() {
-  let elections=0, commits=0, fences=0, effects=0, mutants=0, competingLeaderCases=0;
+  let elections=0, commits=0, fences=0, effects=0, mutants=0, competingLeaderCases=0, jointCases=0, recoveryCases=0;
   const choices=[id=>null,id=>vote(id),id=>vote(id,"n2"),id=>vote(id,"n1",2),id=>vote(id,"n1",1,false),id=>vote(id,"n1",1,true,false)];
   for(let a=0;a<6;a++) for(let b=0;b<6;b++) for(let c=0;c<6;c++) {
     const votes=[choices[a]("n1"),choices[b]("n2"),choices[c]("n3")].filter(Boolean);
@@ -55,6 +69,19 @@ export function run() {
   assert.deepEqual(leadersFromVoteJournal(impossibleSplit,1),[]);
   assert.ok(impossibleSplit.filter(v=>v.candidate==="n1").length>=2 && impossibleSplit.filter(v=>v.candidate==="n2").length>=2,"negative control: ignoring one-vote-per-term admits two apparent majorities");
   mutants++;
+  const oldGroup=["n1","n2","n3"], newGroup=["n2","n3","n4"];
+  for(let mask=0;mask<16;mask++) {
+    const acks=["n1","n2","n3","n4"].filter((_,i)=>mask&(1<<i)).map(id=>ack(id,2,7,true));
+    const expected=acks.filter(a=>oldGroup.includes(a.replica)).length>=2 && acks.filter(a=>newGroup.includes(a.replica)).length>=2;
+    assert.equal(jointQuorumOK(acks,oldGroup,newGroup),expected); jointCases++;
+  }
+  const oldOnlyMajority=[ack("n1",2,7,true),ack("n2",2,7,true)];
+  assert.equal(jointQuorumOK(oldOnlyMajority,oldGroup,newGroup),false);
+  assert.equal(oldOnlyMajority.filter(a=>oldGroup.includes(a.replica)).length>=2,true); mutants++;
+  const committedLog=[{index:1,term:1,durableReplicas:["n1","n2"]},{index:2,term:1,durableReplicas:["n1"]}];
+  assert.deepEqual(recoverCommitted(committedLog,1),committedLog.slice(0,1)); recoveryCases++;
+  assert.equal(recoverCommitted(committedLog,2),null); recoveryCases++;
+  assert.equal(recoverCommitted([{index:2,term:1,durableReplicas:["n1","n2"]}],1),null); recoveryCases++;
   const election={votes:[vote("n1"),vote("n2")]};
   for(let mask=0;mask<8;mask++) for(const durable of [false,true]) for(const idx of [0,1,2]) {
     const acks=MEMBERS.filter((_,i)=>mask&(1<<i)).map(id=>ack(id,1,1,durable));
@@ -75,7 +102,7 @@ export function run() {
   assert.equal(effect(sink,election,cert,"n1",1,1,{...cmd,hash:"sha256:other"},ledger).why,"id-payload-conflict"); effects++;
   assert.equal(effect(sink,election,cert,"n2",2,1,cmd,ledger).why,"stale-fence"); effects++;
   assert.equal(effect(sink,election,{acks:[ack("n1")]},"n1",1,1,{...cmd,id:"c2"},ledger).why,"no-durable-quorum"); effects++;
-  const report={status:"PASS",electionCases:elections,competingLeaderCases,commitCases:commits,fenceCases:fences,effectCases:effects,negativeMutationWitnesses:mutants,total:elections+competingLeaderCases+commits+fences+effects};
+  const report={status:"PASS",electionCases:elections,competingLeaderCases,jointMembershipCases:jointCases,recoveryCases,commitCases:commits,fenceCases:fences,effectCases:effects,negativeMutationWitnesses:mutants,total:elections+competingLeaderCases+commits+jointCases+recoveryCases+fences+effects};
   console.log(JSON.stringify(report)); console.log("PASS: finite reference checks only; runtime and unbounded consensus proof remain NOT_ESTABLISHED.");
   return report;
 }
