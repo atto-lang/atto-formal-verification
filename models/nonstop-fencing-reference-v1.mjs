@@ -71,7 +71,9 @@ export function effect(sink, election, certificate, leader, term, ownershipEpoch
   if (!commitOK(certificate,election,leader,term,index)) return {ok:false,why:"no-durable-quorum"};
   const identity=["tenant","cluster","namespace","actor","incarnation","id"];
   const fields=[...identity,"hash"];
-  if (!cmd || !fields.every(k=>typeof cmd[k]==="string" && k in cmd && cmd[k].length>0)) return {ok:false,why:"bad-command"};
+  if (!cmd || typeof cmd!=="object" || Array.isArray(cmd) ||
+      !fields.every(k=>k in cmd && typeof cmd[k]==="string" && cmd[k].length>0) ||
+      !(ledger instanceof Map)) return {ok:false,why:"bad-command"};
   const key=JSON.stringify(identity.map(k=>cmd[k])), old=ledger.get(key);
   if (old) return old.hash===cmd.hash ? {ok:true,duplicate:true,result:old.result} : {ok:false,why:"id-payload-conflict"};
   ledger.set(key,{hash:cmd.hash,result:cmd.result}); return {ok:true,duplicate:false,result:cmd.result};
@@ -144,6 +146,10 @@ export function run() {
   assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,{...cmd,cluster:"cluster-b"},ledger),{ok:true,duplicate:false,result:"receipt"},"same request ID in another cluster must not collide");
   effects++;
   assert.equal(effect(sink,election,cert,"n2",2,2,1,cmd,ledger).why,"stale-fence");
+  effects++;
+  assert.equal(effect(sink,election,cert,"n1",1,1,1,42,ledger).why,"bad-command","non-object payload rejected");
+  effects++;
+  assert.equal(effect(sink,election,cert,"n1",1,1,1,cmd,{}).why,"bad-command","non-Map dedup ledger rejected");
   effects++;
   assert.equal(effect(sink,election,{acks:[ack("n1")]},"n1",1,1,1,{...cmd,id:"c2"},ledger).why,"no-durable-quorum");
   effects++;
