@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// Bounded reference oracle, not a Raft implementation or an unbounded proof.
+import assert from "node:assert/strict";
+const MEMBERS = ["n1", "n2", "n3"], QUORUM = 2;
+const unique = (xs, key) => new Set(xs.map(x => x[key])).size === xs.length;
+const vote = (voter, candidate="n1", term=1, persisted=true, fresh=true) => ({voter,candidate,term,persisted,fresh});
+const ack = (replica, term=1, index=1, durable=true) => ({replica,term,index,durable});
+export function electionOK(c, leader, term) {
+  if (!c || !Array.isArray(c.votes) || !MEMBERS.includes(leader) || !Number.isSafeInteger(term) || term < 1 || !unique(c.votes,"voter")) return false;
+  return c.votes.filter(v => MEMBERS.includes(v.voter) && v.candidate===leader && v.term===term && v.persisted===true && v.fresh===true).length >= QUORUM;
+}
+export function commitOK(c, election, leader, term, index) {
+  if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) || !Number.isSafeInteger(index) || index < 1 || !unique(c.acks,"replica")) return false;
+  return c.acks.filter(a => MEMBERS.includes(a.replica) && a.term===term && a.index>=index && a.durable===true).length >= QUORUM;
+}
+export function advanceFence(sink, election, leader, term) {
+  if (!electionOK(election,leader,term)) return false;
+  if (!Number.isSafeInteger(sink.epoch) || sink.epoch < 0 || term <= sink.epoch) return false;
+  sink.epoch=term; sink.owner=leader; return true;
+}
+export function effect(sink, election, certificate, leader, term, index, cmd, ledger) {
+  if (sink.epoch!==term || sink.owner!==leader) return {ok:false,why:"stale-fence"};
+  if (!commitOK(certificate,election,leader,term,index)) return {ok:false,why:"no-durable-quorum"};
+  const fields=["tenant","actor","incarnation","id","hash"];
+  if (!cmd || !fields.every(k=>typeof cmd[k]==="string" && cmd[k].length>0)) return {ok:false,why:"bad-command"};
+  const key=JSON.stringify(fields.slice(0,4).map(k=>cmd[k])), old=ledger.get(key);
+  if (old) return old.hash===cmd.hash ? {ok:true,duplicate:true,result:old.result} : {ok:false,why:"id-payload-conflict"};
+  ledger.set(key,{hash:cmd.hash,result:cmd.result}); return {ok:true,duplicate:false,result:cmd.result};
+}
+export function run() {
+  let elections=0, commits=0, fences=0, effects=0, mutants=0;
+  const choices=[id=>null,id=>vote(id),id=>vote(id,"n2"),id=>vote(id,"n1",2),id=>vote(id,"n1",1,false),id=>vote(id,"n1",1,true,false)];
+  for(let a=0;a<6;a++) for(let b=0;b<6;b++) for(let c=0;c<6;c++) {
+    const votes=[choices[a]("n1"),choices[b]("n2"),choices[c]("n3")].filter(Boolean);
+    const expected=votes.filter(v=>v.candidate==="n1"&&v.term===1&&v.persisted&&v.fresh).length>=2;
+    assert.equal(electionOK({votes},"n1",1),expected); elections++;
+  }
+  const duplicateVotes={votes:[vote("n1"),vote("n2"),vote("n2")]};
+  assert.equal(electionOK(duplicateVotes,"n1",1),false);
+  assert.equal(duplicateVotes.votes.length>=2,true); mutants++;
+  const election={votes:[vote("n1"),vote("n2")]};
+  for(let mask=0;mask<8;mask++) for(const durable of [false,true]) for(const idx of [0,1,2]) {
+    const acks=MEMBERS.filter((_,i)=>mask&(1<<i)).map(id=>ack(id,1,1,durable));
+    assert.equal(commitOK({acks},election,"n1",1,idx),acks.length>=2&&durable&&idx===1); commits++;
+  }
+  const duplicateAcks={acks:[ack("n1"),ack("n1")]};
+  assert.equal(commitOK(duplicateAcks,election,"n1",1,1),false);
+  assert.equal(duplicateAcks.acks.length>=2,true); mutants++;
+  for(let current=1;current<=4;current++) for(let next=1;next<=5;next++) {
+    const sink={epoch:current,owner:"n1"}, cert={votes:[vote("n1","n2",next),vote("n2","n2",next)]};
+    assert.equal(advanceFence(sink,cert,"n2",next),next>current); fences++;
+    if(next<current) mutants++;
+  }
+  const sink={epoch:1,owner:"n1"}, cert={acks:[ack("n1"),ack("n2")]}, ledger=new Map();
+  const cmd={tenant:"t1",actor:"payments",incarnation:"i1",id:"c1",hash:"sha256:abc",result:"receipt"};
+  assert.deepEqual(effect(sink,election,cert,"n1",1,1,cmd,ledger),{ok:true,duplicate:false,result:"receipt"});
+  assert.deepEqual(effect(sink,election,cert,"n1",1,1,cmd,ledger),{ok:true,duplicate:true,result:"receipt"}); effects++; mutants++;
+  assert.equal(effect(sink,election,cert,"n1",1,1,{...cmd,hash:"sha256:other"},ledger).why,"id-payload-conflict"); effects++;
+  assert.equal(effect(sink,election,cert,"n2",2,1,cmd,ledger).why,"stale-fence"); effects++;
+  assert.equal(effect(sink,election,{acks:[ack("n1")]},"n1",1,1,{...cmd,id:"c2"},ledger).why,"no-durable-quorum"); effects++;
+  const report={status:"PASS",electionCases:elections,commitCases:commits,fenceCases:fences,effectCases:effects,negativeMutationWitnesses:mutants,total:elections+commits+fences+effects};
+  console.log(JSON.stringify(report)); console.log("PASS: finite reference checks only; runtime and unbounded consensus proof remain NOT_ESTABLISHED.");
+  return report;
+}
+run();
