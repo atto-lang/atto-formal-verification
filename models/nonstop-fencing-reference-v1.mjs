@@ -9,6 +9,13 @@ export function electionOK(c, leader, term) {
   if (!c || !Array.isArray(c.votes) || !MEMBERS.includes(leader) || !Number.isSafeInteger(term) || term < 1 || !unique(c.votes,"voter")) return false;
   return c.votes.filter(v => MEMBERS.includes(v.voter) && v.candidate===leader && v.term===term && v.persisted===true && v.fresh===true).length >= QUORUM;
 }
+export function leadersFromVoteJournal(journal, term) {
+  if (!Array.isArray(journal)) return [];
+  const keys = journal.map(v => String(v.term) + ":" + v.voter);
+  if (new Set(keys).size !== keys.length) return [];
+  const candidates = [...new Set(journal.filter(v => MEMBERS.includes(v.voter) && v.term===term && v.persisted===true && v.fresh===true).map(v => v.candidate))];
+  return candidates.filter(candidate => journal.filter(v => v.voter && v.candidate===candidate && v.term===term && v.persisted===true && v.fresh===true).length >= QUORUM);
+}
 export function commitOK(c, election, leader, term, index) {
   if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) || !Number.isSafeInteger(index) || index < 1 || !unique(c.acks,"replica")) return false;
   return c.acks.filter(a => MEMBERS.includes(a.replica) && a.term===term && a.index>=index && a.durable===true).length >= QUORUM;
@@ -28,7 +35,7 @@ export function effect(sink, election, certificate, leader, term, index, cmd, le
   ledger.set(key,{hash:cmd.hash,result:cmd.result}); return {ok:true,duplicate:false,result:cmd.result};
 }
 export function run() {
-  let elections=0, commits=0, fences=0, effects=0, mutants=0;
+  let elections=0, commits=0, fences=0, effects=0, mutants=0, competingLeaderCases=0;
   const choices=[id=>null,id=>vote(id),id=>vote(id,"n2"),id=>vote(id,"n1",2),id=>vote(id,"n1",1,false),id=>vote(id,"n1",1,true,false)];
   for(let a=0;a<6;a++) for(let b=0;b<6;b++) for(let c=0;c<6;c++) {
     const votes=[choices[a]("n1"),choices[b]("n2"),choices[c]("n3")].filter(Boolean);
@@ -38,6 +45,16 @@ export function run() {
   const duplicateVotes={votes:[vote("n1"),vote("n2"),vote("n2")]};
   assert.equal(electionOK(duplicateVotes,"n1",1),false);
   assert.equal(duplicateVotes.votes.length>=2,true); mutants++;
+  const ballot=[id=>null, id=>vote(id,"n1"), id=>vote(id,"n2")];
+  for(let a=0;a<3;a++) for(let b=0;b<3;b++) for(let c=0;c<3;c++) {
+    const journal=[ballot[a]("n1"),ballot[b]("n2"),ballot[c]("n3")].filter(Boolean);
+    assert.ok(leadersFromVoteJournal(journal,1).length<=1,"intersecting majorities cannot elect two leaders from one persisted vote journal");
+    competingLeaderCases++;
+  }
+  const impossibleSplit=[vote("n1","n1"),vote("n2","n1"),vote("n2","n2"),vote("n3","n2")];
+  assert.deepEqual(leadersFromVoteJournal(impossibleSplit,1),[]);
+  assert.ok(impossibleSplit.filter(v=>v.candidate==="n1").length>=2 && impossibleSplit.filter(v=>v.candidate==="n2").length>=2,"negative control: ignoring one-vote-per-term admits two apparent majorities");
+  mutants++;
   const election={votes:[vote("n1"),vote("n2")]};
   for(let mask=0;mask<8;mask++) for(const durable of [false,true]) for(const idx of [0,1,2]) {
     const acks=MEMBERS.filter((_,i)=>mask&(1<<i)).map(id=>ack(id,1,1,durable));
@@ -58,7 +75,7 @@ export function run() {
   assert.equal(effect(sink,election,cert,"n1",1,1,{...cmd,hash:"sha256:other"},ledger).why,"id-payload-conflict"); effects++;
   assert.equal(effect(sink,election,cert,"n2",2,1,cmd,ledger).why,"stale-fence"); effects++;
   assert.equal(effect(sink,election,{acks:[ack("n1")]},"n1",1,1,{...cmd,id:"c2"},ledger).why,"no-durable-quorum"); effects++;
-  const report={status:"PASS",electionCases:elections,commitCases:commits,fenceCases:fences,effectCases:effects,negativeMutationWitnesses:mutants,total:elections+commits+fences+effects};
+  const report={status:"PASS",electionCases:elections,competingLeaderCases,commitCases:commits,fenceCases:fences,effectCases:effects,negativeMutationWitnesses:mutants,total:elections+competingLeaderCases+commits+fences+effects};
   console.log(JSON.stringify(report)); console.log("PASS: finite reference checks only; runtime and unbounded consensus proof remain NOT_ESTABLISHED.");
   return report;
 }
