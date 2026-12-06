@@ -1,9 +1,5 @@
 name: Actor external activation finite-state model
 on:
-  push:
-    paths:
-      - 'models/actor-external-activation-v1.mjs'
-      - '.github/workflows/actor-external-activation-reference.yml'
   pull_request:
     paths:
       - 'models/actor-external-activation-v1.mjs'
