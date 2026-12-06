@@ -1,5 +1,9 @@
 name: NonStop fencing reference oracle
 on:
+  push:
+    paths:
+      - 'models/nonstop-fencing-reference-v1.mjs'
+      - '.github/workflows/nonstop-fencing-reference.yml'
   pull_request:
     paths:
       - 'models/nonstop-fencing-reference-v1.mjs'
