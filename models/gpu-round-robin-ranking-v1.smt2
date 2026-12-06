@@ -54,7 +54,7 @@
 (check-sat)
 (pop)
 (push)
-(assert (and (= n 8) (= cursor 7) (= chosen 7) (= target 1) (= nextRank 1)))
+(assert (and (= n 8) (= cursor 7) (= chosen 7) (= target 1) (= nextCursor 0) (= nextRank 1)))
 (check-sat)
 (pop)
 (push)
