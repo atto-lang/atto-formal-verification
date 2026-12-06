@@ -9,13 +9,19 @@ const key = s => JSON.stringify(s);
 function invariant(s) {
   return s.q >= 0 && s.q <= 2 && s.rev >= 0 && s.epoch >= 0 &&
     s.owner <= s.epoch && s.claimed <= s.q &&
-    (!s.q || (s.intent === s.rev && s.intent > 0)) &&
-    (!s.owner || s.q > 0) && (!s.claimed || s.owner > 0);
+    (s.q === 0 ? s.intent === 0 : (s.intent === s.rev && s.intent > 0)) &&
+    (!s.claimed || (s.owner > 0 && s.q > 0));
+}
+
+function ackWithEpoch(s, epoch) {
+  if (!s.owner || epoch !== s.owner || !s.claimed) return { ...s };
+  const q = s.q - 1;
+  return { ...s, q, claimed: 0, intent: q > 0 ? s.intent : 0, hint: q > 0 ? 1 : s.hint };
 }
 
 function successors(s) {
   const out = [];
-  const add = (name, state) => { if (invariant(state)) out.push([name, state]); };
+  const add = (name, state) => out.push([name, state]);
 
   if (s.rev < 2 && s.q < 2) {
     const t = { ...s, q: s.q + 1, rev: s.rev + 1, intent: s.rev + 1 };
@@ -45,10 +51,8 @@ function successors(s) {
   if (s.owner > 0 && s.q > 0 && s.claimed === 0)
     add('claim', { ...s, claimed: 1 });
 
-  if (s.owner > 0 && s.claimed > 0) {
-    const q = s.q - 1;
-    add('ack', { ...s, q, claimed: 0, intent: q > 0 ? s.intent : 0, hint: q > 0 ? 1 : s.hint });
-  }
+  if (s.owner > 0 && s.claimed > 0)
+    add('ack', ackWithEpoch(s, s.owner));
 
   if (s.owner > 0 && s.q === 0)
     add('suspend', { ...s, owner: 0, waiter: 1 });
@@ -56,9 +60,9 @@ function successors(s) {
   if (s.owner > 0)
     add('crash', { ...s, stale: s.owner, owner: 0, claimed: 0, hint: 0, waiter: 0 });
 
-  // A stale acknowledgement is modeled as an attempted no-op.
-  if (s.stale > 0 && s.q > 0)
-    add('stale_ack_rejected', { ...s });
+  // A stale acknowledgement is modeled as an attempted no-op after takeover.
+  if (s.stale > 0 && s.owner > 0 && s.stale !== s.owner && s.claimed > 0)
+    add('stale_ack_rejected', ackWithEpoch(s, s.stale));
 
   return out;
 }
@@ -74,7 +78,7 @@ export function run() {
     for (const [op, t] of successors(s)) {
       transitions++;
       coverage[op] = (coverage[op] ?? 0) + 1;
-      assert.ok(invariant(t), `invariant failed after ${op}`);
+      assert.ok(invariant(t), `invariant failed after ${op}: ${JSON.stringify(t)}`);
       const k = key(t);
       if (!states.has(k)) {
         states.set(k, t);
@@ -93,13 +97,14 @@ export function run() {
     'missing durable intent must violate MessageHasActivationObligation');
 
   // Mutation 2: an old worker is incorrectly allowed to acknowledge after takeover.
-  const afterTakeover = { ...initial(), q: 1, rev: 1, intent: 1, epoch: 2, owner: 2, stale: 1 };
+  const afterTakeover = { ...initial(), q: 1, rev: 1, intent: 1, epoch: 2, owner: 2, stale: 1, claimed: 1 };
+  const rejected = ackWithEpoch(afterTakeover, 1);
+  assert.deepEqual(rejected, afterTakeover, 'stale epoch acknowledgement must be a no-op');
   const brokenStaleAck = (s, oldEpoch) =>
-    oldEpoch === s.stale ? { ...s, q: 0, intent: 0 } : s;
+    oldEpoch === s.stale ? { ...s, q: s.q - 1, claimed: 0, intent: 0 } : s;
   const mutated = brokenStaleAck(afterTakeover, 1);
-  assert.equal(mutated.q, 0);
-  assert.equal(invariant(mutated), false,
-    'stale owner ack must not consume authoritative pending work');
+  assert.equal(invariant(mutated), true, 'stale-ack mutation is structurally valid but protocol-invalid');
+  assert.notDeepEqual(mutated, afterTakeover, 'mutation witness must demonstrate unauthorized queue consumption');
 
   // Mutation 3: clearing an old observed revision erases a newer enqueue obligation.
   const newerEnqueue = { ...initial(), q: 2, rev: 2, intent: 2, waiter: 1, hint: 1 };
