@@ -12,6 +12,7 @@ const key = s => JSON.stringify(s);
 
 function invariant(s) {
   return s.q >= 0 && s.q <= 2 &&
+    (!s.q || s.rev > 0) &&
     s.rev >= 0 && s.rev <= 2 &&
     s.delivered >= 0 && s.delivered <= s.rev &&
     s.nextToken >= 0 && s.nextToken <= 2 &&
