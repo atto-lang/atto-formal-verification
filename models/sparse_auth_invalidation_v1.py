@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Finite SMT reference checks for sparse authorization invalidation.
 
-This model checks fail-closed decision conditions and deliberately defective
-fast paths. It is not an authentication implementation, a cryptographic proof,
-a distributed-stream proof, or an unbounded revocation-latency theorem.
+This model checks local fail-closed decision predicates and deliberately
+defective fast paths. It is not an authentication implementation, a
+cryptographic proof, a distributed-stream proof, or an unbounded theorem.
 """
 from __future__ import annotations
 
 import json
-from z3 import And, Bool, Not, Or, Solver, sat, unsat
+from z3 import And, Bool, Int, Not, Or, Solver, sat, unsat
 
 
 def variables():
@@ -20,7 +20,7 @@ def variables():
     )
     flags = {name: Bool(name) for name in names}
     versions = {
-        name: __import__("z3").Int(name)
+        name: Int(name)
         for name in (
             "token_user", "token_session", "token_tenant", "token_global",
             "min_user", "min_session", "min_tenant", "min_global",
@@ -36,12 +36,10 @@ def semantics(flags, v):
         flags["time_valid"],
         flags["identity_canonical"],
     )
-    current_versions = And(
-        v["token_user"] >= v["min_user"],
-        v["token_session"] >= v["min_session"],
-        v["token_tenant"] >= v["min_tenant"],
-        v["token_global"] >= v["min_global"],
-    )
+    current_versions = And(*[
+        v[f"token_{scope}"] >= v[f"min_{scope}"]
+        for scope in ("user", "session", "tenant", "global")
+    ])
     bounded_snapshot = And(
         flags["snapshot_complete"],
         flags["stream_contiguous"],
@@ -50,9 +48,8 @@ def semantics(flags, v):
         Not(flags["unknown_revocation"]),
         flags["tombstone_retained"],
     )
-    # A strong-mode operation must cross an authoritative/linearizable
-    # validation boundary. Bounded mode may use the local snapshot only when
-    # completeness, stream position, freshness and retention are certified.
+    # Strong mode always requires a current authoritative barrier. Bounded
+    # mode can use only a complete, contiguous, fresh and retained snapshot.
     decision = And(
         claims_valid,
         current_versions,
@@ -64,31 +61,42 @@ def semantics(flags, v):
     return claims_valid, current_versions, bounded_snapshot, decision
 
 
-def assumptions_for_positive(flags, v, strong=False):
-    clauses = [
+def token_claims_valid(flags):
+    return [
         flags["signature_valid"],
         flags["issuer_audience_valid"],
         flags["time_valid"],
         flags["identity_canonical"],
-        flags["strong_mode"] if strong else Not(flags["strong_mode"]),
-        flags["authority_linearizable"] if strong else Not(flags["authority_linearizable"]),
     ]
-    for key in ("user", "session", "tenant", "global"):
-        clauses.append(v[f"token_{key}"] == v[f"min_{key}"])
-    if not strong:
-        clauses.extend([
-            flags["snapshot_complete"], flags["stream_contiguous"],
-            flags["heartbeat_fresh"], flags["capacity_available"],
-            Not(flags["unknown_revocation"]), flags["tombstone_retained"],
-        ])
-    return clauses
+
+
+def versions_equal(v):
+    return [
+        v[f"token_{scope}"] == v[f"min_{scope}"]
+        for scope in ("user", "session", "tenant", "global")
+    ]
+
+
+def healthy_snapshot(flags):
+    return [
+        flags["snapshot_complete"], flags["stream_contiguous"],
+        flags["heartbeat_fresh"], flags["capacity_available"],
+        Not(flags["unknown_revocation"]), flags["tombstone_retained"],
+    ]
+
+
+def bounded_no_authority(flags):
+    return [Not(flags["strong_mode"]), Not(flags["authority_linearizable"])]
 
 
 def require_unsat(name, constraints):
     solver = Solver()
     solver.add(*constraints)
     result = solver.check()
-    assert result == unsat, f"{name}: expected UNSAT, got {result} {solver.model() if result == sat else ''}"
+    assert result == unsat, (
+        f"{name}: expected UNSAT, got {result} "
+        f"{solver.model() if result == sat else ''}"
+    )
     return {"name": name, "result": "UNSAT"}
 
 
@@ -97,136 +105,153 @@ def require_sat(name, constraints):
     solver.add(*constraints)
     result = solver.check()
     assert result == sat, f"{name}: expected SAT, got {result}"
-    model = solver.model()
-    return {"name": name, "result": "SAT", "witness": str(model)}
+    return {"name": name, "result": "SAT", "witness": str(solver.model())}
 
 
 def main():
     f, v = variables()
-    claims, versions, bounded, eligible = semantics(f, v)
-
-    safe_base = assumptions_for_positive(f, v, strong=False)
-    strong_base = assumptions_for_positive(f, v, strong=True)
+    claims, current, bounded, eligible = semantics(f, v)
+    claim_inputs = token_claims_valid(f)
+    fresh_versions = versions_equal(v)
+    healthy = healthy_snapshot(f)
+    no_authority_bounded = bounded_no_authority(f)
 
     proofs = []
-    # A stale token version in any dimension can never be eligible.
+    # Any stale version at any authorization scope blocks eligibility.
     for scope in ("user", "session", "tenant", "global"):
+        clauses = [
+            *claim_inputs, *healthy, *no_authority_bounded,
+            *[
+                v[f"token_{key}"] < v[f"min_{key}"]
+                if key == scope else
+                v[f"token_{key}"] == v[f"min_{key}"]
+                for key in ("user", "session", "tenant", "global")
+            ],
+            eligible,
+        ]
+        proofs.append(require_unsat(f"stale_{scope}_version_denied", clauses))
+
+    # Every token-envelope check is independently necessary.
+    for claim in ("signature_valid", "issuer_audience_valid", "time_valid", "identity_canonical"):
+        clauses = [
+            *fresh_versions, *healthy, *no_authority_bounded,
+            *[Not(f[claim]) if name == claim else f[name]
+              for name in ("signature_valid", "issuer_audience_valid",
+                           "time_valid", "identity_canonical")],
+            eligible,
+        ]
+        proofs.append(require_unsat(f"invalid_{claim}_denied", clauses))
+
+    # Flip precisely one local certificate/health condition at a time.
+    broken_gates = (
+        ("incomplete_snapshot_denied", "snapshot_complete", False),
+        ("sequence_gap_denied", "stream_contiguous", False),
+        ("stale_heartbeat_denied", "heartbeat_fresh", False),
+        ("capacity_exhaustion_denied", "capacity_available", False),
+        ("unknown_revocation_denied", "unknown_revocation", True),
+        ("early_tombstone_eviction_denied", "tombstone_retained", False),
+    )
+    for label, broken_flag, value in broken_gates:
+        gate_inputs = []
+        for name in ("snapshot_complete", "stream_contiguous",
+                     "heartbeat_fresh", "capacity_available",
+                     "unknown_revocation", "tombstone_retained"):
+            gate_inputs.append(f[ name ] == value if name == broken_flag
+                               else (Not(f[name]) if name == "unknown_revocation" else f[name]))
         proofs.append(require_unsat(
-            f"stale_{scope}_version_denied",
-            safe_base + [eligible, v[f"token_{scope}"] < v[f"min_{scope}"]],
+            label,
+            [*claim_inputs, *fresh_versions, *no_authority_bounded,
+             *gate_inputs, eligible],
         ))
-    proofs.append(require_unsat(
-        "invalid_claim_envelope_denied",
-        safe_base + [eligible, Not(claims)],
-    ))
-    proofs.append(require_unsat(
-        "incomplete_snapshot_denied",
-        safe_base + [Not(f["snapshot_complete"]), flags_false(f, v, eligible)],
-    ))
-    proofs.append(require_unsat(
-        "sequence_gap_denied",
-        safe_base + [Not(f["stream_contiguous"]), flags_false(f, v, eligible)],
-    ))
-    proofs.append(require_unsat(
-        "stale_heartbeat_denied",
-        safe_base + [Not(f["heartbeat_fresh"]), flags_false(f, v, eligible)],
-    ))
-    proofs.append(require_unsat(
-        "capacity_exhaustion_denied",
-        safe_base + [Not(f["capacity_available"]), flags_false(f, v, eligible)],
-    ))
-    proofs.append(require_unsat(
-        "unknown_revocation_denied",
-        safe_base + [f["unknown_revocation"], flags_false(f, v, eligible)],
-    ))
-    proofs.append(require_unsat(
-        "early_tombstone_eviction_denied",
-        safe_base + [Not(f["tombstone_retained"]), flags_false(f, v, eligible)],
-    ))
+
+    # Strong mode cannot fall back to the bounded cache if authority is absent.
     proofs.append(require_unsat(
         "strong_mode_requires_authoritative_barrier",
-        safe_base + [f["strong_mode"], Not(f["authority_linearizable"]), eligible],
+        [
+            *claim_inputs, *fresh_versions, *healthy,
+            f["strong_mode"], Not(f["authority_linearizable"]), eligible,
+        ],
     ))
 
     positives = [
-        require_sat("bounded_fresh_snapshot_is_eligible", safe_base + [eligible]),
-        require_sat("strong_authoritative_validation_is_eligible", strong_base + [eligible]),
+        require_sat(
+            "bounded_fresh_snapshot_is_eligible",
+            [*claim_inputs, *fresh_versions, *healthy,
+             *no_authority_bounded, eligible],
+        ),
+        require_sat(
+            "strong_authoritative_validation_is_eligible",
+            [*claim_inputs, *fresh_versions, f["strong_mode"],
+             f["authority_linearizable"], eligible],
+        ),
     ]
 
-    # Mutation controls deliberately remove one safety condition at a time.
-    # Each must produce a concrete SAT stale-eligibility witness.
     mutants = []
-    base_claims = [
-        f["signature_valid"], f["issuer_audience_valid"], f["time_valid"],
-        f["identity_canonical"], Not(f["strong_mode"]),
-        Not(f["authority_linearizable"]),
-    ]
-    all_versions_fresh_except = lambda stale: [
-        (v[f"token_{key}"] < v[f"min_{key}"]) if key == stale
-        else (v[f"token_{key}"] >= v[f"min_{key}"])
-        for key in ("user", "session", "tenant", "global")
-    ]
+    # A defective comparator that omits a scope must admit a stale token.
     for scope in ("user", "session", "tenant", "global"):
-        # Defect: forget this scope's version comparison.
         mutant_current = And(*[
             v[f"token_{key}"] >= v[f"min_{key}"]
-            for key in ("user", "session", "tenant", "global") if key != scope
+            for key in ("user", "session", "tenant", "global")
+            if key != scope
         ])
         mutant_decision = And(claims, mutant_current, bounded)
+        scope_versions = [
+            v[f"token_{key}"] < v[f"min_{key}"]
+            if key == scope else
+            v[f"token_{key}"] == v[f"min_{key}"]
+            for key in ("user", "session", "tenant", "global")
+        ]
         mutants.append(require_sat(
             f"mutant_omits_{scope}_version_check",
-            base_claims + [
-                f["snapshot_complete"], f["stream_contiguous"],
-                f["heartbeat_fresh"], f["capacity_available"],
-                Not(f["unknown_revocation"]), f["tombstone_retained"],
-                *all_versions_fresh_except(scope), mutant_decision,
-            ],
+            [*claim_inputs, *healthy, *no_authority_bounded,
+             *scope_versions, mutant_decision],
         ))
 
-    # Defective fast-paths ignore the certificates that make a local snapshot
-    # trustworthy. Unknown revocation is intentionally unconstrained except
-    # where shown, so the counterexample can rely on a missing invalidation.
-    for label, defect in (
-        ("mutant_ignores_snapshot_completeness", Not(f["snapshot_complete"])),
-        ("mutant_ignores_stream_gap", Not(f["stream_contiguous"])),
-        ("mutant_ignores_heartbeat_freshness", Not(f["heartbeat_fresh"])),
-        ("mutant_ignores_capacity_or_retention", Or(
-            Not(f["capacity_available"]), Not(f["tombstone_retained"])
-        )),
-        ("mutant_ignores_unknown_revocation", f["unknown_revocation"]),
+    # Each mutant removes exactly the named gate and supplies a counterexample.
+    for label, defect, gate_inputs in (
+        ("mutant_ignores_snapshot_completeness",
+         Not(f["snapshot_complete"]),
+         [Not(f["snapshot_complete"]), f["stream_contiguous"],
+          f["heartbeat_fresh"], f["capacity_available"],
+          Not(f["unknown_revocation"]), f["tombstone_retained"]]),
+        ("mutant_ignores_stream_gap",
+         Not(f["stream_contiguous"]),
+         [f["snapshot_complete"], Not(f["stream_contiguous"]),
+          f["heartbeat_fresh"], f["capacity_available"],
+          Not(f["unknown_revocation"]), f["tombstone_retained"]]),
+        ("mutant_ignores_heartbeat_freshness",
+         Not(f["heartbeat_fresh"]),
+         [f["snapshot_complete"], f["stream_contiguous"],
+          Not(f["heartbeat_fresh"]), f["capacity_available"],
+          Not(f["unknown_revocation"]), f["tombstone_retained"]]),
+        ("mutant_ignores_capacity_or_retention",
+         Or(Not(f["capacity_available"]), Not(f["tombstone_retained"])),
+         [f["snapshot_complete"], f["stream_contiguous"],
+          f["heartbeat_fresh"], Not(f["capacity_available"]),
+          Not(f["unknown_revocation"]), Not(f["tombstone_retained"])]),
+        ("mutant_ignores_unknown_revocation",
+         f["unknown_revocation"],
+         [f["snapshot_complete"], f["stream_contiguous"],
+          f["heartbeat_fresh"], f["capacity_available"],
+          f["unknown_revocation"], f["tombstone_retained"]]),
     ):
-        mutant_fast_path = And(
-            claims, versions,
-            f["heartbeat_fresh"] if label != "mutant_ignores_heartbeat_freshness" else True,
-            f["snapshot_complete"] if label != "mutant_ignores_snapshot_completeness" else True,
-            f["stream_contiguous"] if label != "mutant_ignores_stream_gap" else True,
-            f["capacity_available"] if label != "mutant_ignores_capacity_or_retention" else True,
-            f["tombstone_retained"] if label != "mutant_ignores_capacity_or_retention" else True,
+        mutant_decision = And(
+            claims, current, Not(f["strong_mode"]), mutant_fast_gate(
+                f, label
+            ),
         )
-        if label == "mutant_ignores_unknown_revocation":
-            mutant_fast_path = And(mutant_fast_path, f["snapshot_complete"],
-                                   f["stream_contiguous"], f["heartbeat_fresh"],
-                                   f["capacity_available"], f["tombstone_retained"])
         mutants.append(require_sat(
             label,
-            base_claims + [
-                *[v[f"token_{key}"] == v[f"min_{key}"]
-                  for key in ("user", "session", "tenant", "global")],
-                defect, mutant_fast_path,
-            ],
+            [*claim_inputs, *fresh_versions, *no_authority_bounded,
+             *gate_inputs, defect, mutant_decision],
         ))
 
+    # A broken strong path that treats local snapshot freshness as authority.
     mutants.append(require_sat(
         "mutant_strong_mode_bypasses_authoritative_barrier",
-        [
-            *base_claims,
-            f["strong_mode"], Not(f["authority_linearizable"]),
-            f["snapshot_complete"], f["stream_contiguous"], f["heartbeat_fresh"],
-            f["capacity_available"], Not(f["unknown_revocation"]), f["tombstone_retained"],
-            *[v[f"token_{key}"] == v[f"min_{key}"]
-              for key in ("user", "session", "tenant", "global")],
-            And(claims, versions, bounded),
-        ],
+        [*claim_inputs, *fresh_versions, *healthy,
+         f["strong_mode"], Not(f["authority_linearizable"]),
+         And(claims, current, bounded)],
     ))
 
     report = {
@@ -237,14 +262,27 @@ def main():
         "proofs": proofs,
         "positives": [{"name": x["name"], "result": x["result"]} for x in positives],
         "mutations": [{"name": x["name"], "result": x["result"]} for x in mutants],
-        "scope": "finite SMT checks for local invalidation fast-path guards; no distributed stream, crypto, or end-to-end authorization refinement proof",
+        "scope": "finite SMT checks for local invalidation fast-path guards; no cryptographic, distributed stream, or end-to-end authorization refinement proof",
     }
     print(json.dumps(report, sort_keys=True))
     return report
 
 
-def flags_false(flags, versions, decision):
-    return decision
+def mutant_fast_gate(flags, label):
+    omit = {
+        "mutant_ignores_snapshot_completeness": "snapshot_complete",
+        "mutant_ignores_stream_gap": "stream_contiguous",
+        "mutant_ignores_heartbeat_freshness": "heartbeat_fresh",
+        "mutant_ignores_capacity_or_retention": "capacity_available",
+        "mutant_ignores_unknown_revocation": "unknown_revocation",
+    }[label]
+    gates = [flags[name] for name in
+             ("snapshot_complete", "stream_contiguous", "heartbeat_fresh", "capacity_available", "tombstone_retained")
+             if name != omit]
+    if omit == "unknown_revocation":
+        gates.append(flags["tombstone_retained"])
+    gates.append(Not(flags["unknown_revocation"]) if omit != "unknown_revocation" else True)
+    return And(*gates)
 
 
 if __name__ == "__main__":
