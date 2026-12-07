@@ -1,0 +1,37 @@
+name: Sparse authorization invalidation SMT reference
+
+on:
+  push:
+    branches:
+      - formal/sparse-auth-invalidation-v1
+    paths:
+      - models/sparse_auth_invalidation_v1.py
+      - docs/proposals/sparse-auth-invalidation-v1.md
+      - .github/workflows/sparse-auth-invalidation-smt.yml
+  pull_request:
+    paths:
+      - models/sparse_auth_invalidation_v1.py
+      - docs/proposals/sparse-auth-invalidation-v1.md
+      - .github/workflows/sparse-auth-invalidation-smt.yml
+
+permissions:
+  contents: read
+
+jobs:
+  sparse-auth-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned Z3
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3=4.8.12-3.1build1
+          case "$(z3 --version)" in "Z3 version 4.8.12"*) ;; *) exit 1 ;; esac
+      - name: Compile model
+        run: python3 -m py_compile models/sparse_auth_invalidation_v1.py
+      - name: Check fail-closed properties and mutant witnesses
+        run: python3 models/sparse_auth_invalidation_v1.py
