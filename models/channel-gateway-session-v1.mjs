@@ -26,7 +26,7 @@ function invariant(s) {
     s.inboundCredit >= 0 && s.inboundCredit <= 1 &&
     s.outboundCredit >= 0 && s.outboundCredit <= 1 &&
     s.writer >= 0 && s.writer <= 1 &&
-    (!s.writeResult || s.writer === 1) &&
+    (!s.writeResult || (s.writer === 1 && s.connected === 1 && s.resultEpoch === s.epoch)) &&
     (!s.durableAccepted || s.requestEpoch > 0) &&
     (!s.clientAccepted || s.durableAccepted === 1) &&
     s.effectCount >= 0 && s.effectCount <= 1 &&
