@@ -8,6 +8,7 @@ const initial = () => ({
   epoch: 0,
   inboundCredit: 1,
   outboundCredit: 1,
+  admittedWithoutCredit: 0,
   writer: 0,
   writeResult: 0,
   durableAccepted: 0,
@@ -24,6 +25,7 @@ function invariant(s) {
   return (s.connected === 0 || s.connected === 1) &&
     s.epoch >= 0 && s.epoch <= 2 &&
     s.inboundCredit >= 0 && s.inboundCredit <= 1 &&
+    s.admittedWithoutCredit === 0 &&
     s.outboundCredit >= 0 && s.outboundCredit <= 1 &&
     s.writer >= 0 && s.writer <= 1 &&
     (!s.writeResult || (s.writer === 1 && s.connected === 1 && s.resultEpoch === s.epoch)) &&
@@ -148,7 +150,7 @@ export function run() {
 
   // Counterexample 4: accept more work than available inbound credit.
   const noCredit = { ...initial(), connected: 1, epoch: 1,
-    inboundCredit: 0, durableAccepted: 1, requestEpoch: 1 };
+    inboundCredit: 0, durableAccepted: 1, requestEpoch: 1, admittedWithoutCredit: 1 };
   assert.equal(invariant(noCredit), false,
     'durable enqueue requires an available admission credit');
 
