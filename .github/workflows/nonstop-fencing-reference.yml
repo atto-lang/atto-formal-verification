@@ -4,10 +4,16 @@ on:
     paths:
       - 'models/nonstop-fencing-reference-v1.mjs'
       - '.github/workflows/nonstop-fencing-reference.yml'
+      - 'docs/proposals/nonstop-fault-tolerance-v1.md'
+      - 'docs/proposals/nonstop-security-gates-v1.md'
+      - 'docs/proposals/nonstop-reference-oracle-hardening-audit-v1.md'
   pull_request:
     paths:
       - 'models/nonstop-fencing-reference-v1.mjs'
       - '.github/workflows/nonstop-fencing-reference.yml'
+      - 'docs/proposals/nonstop-fault-tolerance-v1.md'
+      - 'docs/proposals/nonstop-security-gates-v1.md'
+      - 'docs/proposals/nonstop-reference-oracle-hardening-audit-v1.md'
   workflow_dispatch:
 permissions:
   contents: read
