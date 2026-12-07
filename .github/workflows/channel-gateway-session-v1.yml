@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/channel-gateway-session-v1.mjs'
+      - 'models/channel-gateway-pull-dispatch-v1.mjs'
       - '.github/workflows/channel-gateway-session-v1.yml'
   workflow_dispatch:
 permissions:
@@ -27,3 +28,5 @@ jobs:
           test "$(git hash-object --no-filters -- models/channel-gateway-session-v1.mjs)" = "$(git rev-parse HEAD:models/channel-gateway-session-v1.mjs)"
       - name: Run bounded session/worker safety model
         run: node models/channel-gateway-session-v1.mjs
+      - name: Run bounded Atto resident pull-dispatch safety model
+        run: node models/channel-gateway-pull-dispatch-v1.mjs
