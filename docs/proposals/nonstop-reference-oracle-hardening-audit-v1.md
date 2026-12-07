@@ -26,3 +26,27 @@ Status: corrective review for PR #3. Code changes on the PR branch are not yet e
 ## Evidence boundary
 
 The original bounded oracle's recorded hosted workflow failed on an earlier head; its log endpoint was unavailable for diagnosis. No exact-head run has been returned for the corrective commits yet. Do not claim the corrections pass until Node executes the updated model and the exact SHA is recorded in Actions. Even a passing finite oracle is not a Raft implementation or an unbounded consensus proof.
+
+## Second audit pass — quorum, prefix and command binding
+
+The follow-up model patch at exact head `8f8bf9d0adc1c2fba7e13a51ffc79cf9c48ab2c2` adds the following corrective checks:
+
+7. **Commit acknowledgements bind one committed prefix.** The commit predicate now requires the requested Raft term and a caller-pinned prefix digest at/above the target index. Two acknowledgements for different entry prefixes cannot be combined into a quorum merely because each index is numerically large enough.
+8. **Joint-consensus acknowledgements bind one configuration transition point.** Old/new quorum counts are computed only from durable acknowledgements for the same requested term and prefix digest. Mixed-term and mixed-prefix acknowledgements are negative controls.
+9. **Recovery rejects impossible term regression and foreign replicas.** The bounded committed-log reference checks nondecreasing entry terms and rejects non-member names in the durable-replica certificate.
+10. **Command identity binds actual payload bytes.** The reference now recomputes SHA-256 over the UTF-8 payload before consulting/updating the dedupe ledger; a caller cannot alter payload bytes while retaining a stale caller-supplied hash. A correctly rehashed changed payload under the same scoped command ID remains a conflict.
+
+### Evidence status of this correction
+
+- Source edits were committed and read back from the PR branch at `8f8bf9d0adc1c2fba7e13a51ffc79cf9c48ab2c2`.
+- The workflow `NonStop fencing reference oracle` was created for that exact push, but its job was still queued with `steps: null` when inspected. This is **NOT_EXECUTED**, not a pass or failure.
+- No TLC, SMT solver, compiler, guest, storage-provider or distributed fault-injection execution is claimed for this commit.
+- The model continues to be a bounded reference oracle. It still does not implement Raft, prove log-matching across independently stored replica contents, model atomic database transactions, or prove unbounded safety/liveness. Quorum acknowledgements assume the supplied prefix digest is authenticated by the transport/storage boundary; that binding needs a separate protocol/integration proof.
+
+### Additional tests still required
+
+- A correct same-term, same-index-prefix joint quorum must be accepted.
+- A correct commit quorum must be rejected when the expected prefix digest differs by one bit.
+- Acks at higher indexes may count only if they carry the same authenticated digest for the requested committed prefix.
+- Crash/restart tests must cover a persisted vote before reply, append before commit-index advancement, and commit-index advancement before reply.
+- Concurrent fence advancement and effect settlement require a linearizable sink model; the current synchronous JavaScript reference does not model concurrency.
