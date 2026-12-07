@@ -139,6 +139,8 @@ export function run() {
   assert.equal(commitOK(duplicateAcks,election,"n1",1,1,"prefix:1:1"),false);
   assert.equal(commitOK({acks:[null,ack("n2")]},election,"n1",1,1,"prefix:1:1"),false,"malformed acknowledgements are rejected");
   assert.equal(commitOK({acks:[ack("outsider"),ack("n2")]},election,"n1",1,1,"prefix:1:1"),false,"non-member replicas are rejected");
+  assert.equal(commitOK({acks:[ack("n1",1,1,true,"wrong-prefix"),ack("n2",1,1,true,"wrong-prefix")]},election,"n1",1,1,"prefix:1:1"),false,"quorum acknowledgements must certify the expected prefix digest");
+  assert.equal(commitOK({acks:[ack("n1",1,1,true,"prefix:1:1"),ack("n2",2,1,true,"prefix:1:1")]},election,"n1",1,1,"prefix:1:1"),false,"acknowledgements from another Raft term cannot count");
   assert.equal(duplicateAcks.acks.length>=2,true); mutants++;
   for(let current=1;current<=4;current++) for(let next=1;next<=5;next++) {
     const sink={epoch:current,owner:"n1"}, cert={votes:[vote("n1","n2",2),vote("n2","n2",2)]};
