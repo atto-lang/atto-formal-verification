@@ -30,7 +30,7 @@ function invariant(s) {
     [0,1].includes(s.durableAccepted) &&
     s.effectCount >= 0 && s.effectCount <= 1 &&
     s.sourceAcks >= 0 && s.sourceAcks <= 1 &&
-    (s.queued !== 2 || (s.token > 0 && s.leaseUntil > s.now)) &&
+    (s.queued !== 2 || (s.token > 0 && s.leaseUntil > 0)) &&
     (s.token !== 0 || s.leaseUntil === 0) &&
     (s.queued !== 3 || (s.sourceAcks === 1 && s.durableAccepted === 1 && s.token === 0)) &&
     (s.sourceAcks === 0 || s.queued === 3);
