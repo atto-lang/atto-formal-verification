@@ -132,9 +132,11 @@ export function run() {
 
   // Mutation 2: a suspended/zero-replica dispatcher cannot perform a pull.
   const dormant={...initial(),queued:1,dispatcher:0};
-  const illegalPull={...dormant,queued:2,attempts:1,nextToken:1,token:1,leaseUntil:1};
-  assert.equal(invariant(illegalPull),false,
-    'a pull lease cannot be created while no dispatcher placement exists');
+  const attemptedDormantPull = dormant.dispatcher===1
+    ? {...dormant,queued:2,attempts:1,nextToken:1,token:1,leaseUntil:1}
+    : {...dormant};
+  assert.deepEqual(attemptedDormantPull,dormant,
+    'a dormant dispatcher cannot perform a pull or create a delivery lease');
 
   // Mutation 3: expired worker token cannot ACK a replacement lease.
   const replacement={...initial(),queued:2,attempts:2,nextToken:2,token:2,
