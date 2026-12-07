@@ -74,7 +74,7 @@ function successors(s) {
 
   if (s.writer === 1 && s.writeResult === 1) {
     add('finish_result_write', { ...s, writer: 0, writeResult: 0,
-      outboundCredit: s.outboundCredit + 1, delivered: 1 });
+      outboundCredit: s.outboundCredit + 1, delivered: 1, resultReady: 0 });
   }
 
   // A competing logical producer cannot start another write on this stream.
