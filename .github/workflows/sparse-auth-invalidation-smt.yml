@@ -6,6 +6,7 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/authenticated-outbox-receipt-v1.smt2
       - models/fenced-outbox-v1.smt2
       - models/canonical_scope_v1.smt2
       - models/integrated_auth_cache_v1.smt2
@@ -27,6 +28,7 @@ on:
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/authenticated-outbox-receipt-v1.smt2
       - models/fenced-outbox-v1.smt2
       - models/canonical_scope_v1.smt2
       - models/integrated_auth_cache_v1.smt2
@@ -185,3 +187,10 @@ jobs:
           actual=$(z3 models/auth_bounded_history_stream_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute authenticated outbox receipt obligations
+        run: |
+          set -euo pipefail
+          z3 models/authenticated-outbox-receipt-v1.smt2 > /tmp/receipt-results
+          cat /tmp/receipt-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat sat > /tmp/receipt-expected
+          diff -u /tmp/receipt-expected /tmp/receipt-results
