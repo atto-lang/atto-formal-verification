@@ -6,6 +6,7 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/fenced-outbox-v1.smt2
       - models/canonical_scope_v1.smt2
       - models/integrated_auth_cache_v1.smt2
       - models/authenticated_certificate_v1.smt2
@@ -25,6 +26,7 @@ on:
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/fenced-outbox-v1.smt2
       - models/canonical_scope_v1.smt2
       - models/integrated_auth_cache_v1.smt2
       - models/authenticated_certificate_v1.smt2
@@ -167,3 +169,10 @@ jobs:
           actual=$(z3 models/auth_certified_history_install_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute fenced outbox proof obligations
+        run: |
+          set -euo pipefail
+          z3 models/fenced-outbox-v1.smt2 > /tmp/fenced-outbox-results
+          cat /tmp/fenced-outbox-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat sat > /tmp/fenced-outbox-expected
+          diff -u /tmp/fenced-outbox-expected /tmp/fenced-outbox-results
