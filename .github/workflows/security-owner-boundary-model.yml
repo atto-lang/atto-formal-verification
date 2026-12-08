@@ -5,6 +5,7 @@ on:
       - 'models/security_owner_boundary_v1.mjs'
       - 'models/security_geometry_*.smt2'
       - 'models/security_induction.smt2'
+      - 'models/security_lease_transition.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -50,5 +51,13 @@ jobs:
           set -euo pipefail
           expected=$'freshness-step\nunsat\ncounter-bounded-step\nunsat\nrelease-fences-stale-token\nunsat\nexhaustion-rejects-issue\nunsat\nchecked-product-safe\nunsat\nchecked-product-complete\nunsat\npadding-in-range\nunsat\npadding-aligns-relative-remainder\nunsat\npadding-overflow-guard\nunsat\ntoken-reuse-mutant\nsat\nunchecked-product-mutant\nsat\npadding-overflow-mutant\nsat\nnonvacuous-valid-control\nsat'
           actual="$(timeout 150 z3 -smt2 models/security_induction.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require pointwise lease state transition obligations
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'issue-preserves-live-range\nunsat\nissue-preserves-prior-records\nunsat\nissue-denial-is-atomic\nunsat\nrelease-preserves-other-records\nunsat\nrelease-denial-is-atomic\nunsat\nrelease-rejects-foreign-authority\nunsat\nrelease-prevents-double-release\nunsat\nreleased-token-cannot-be-reissued\nunsat\nvalid-release-control\nsat\nvalid-issue-control\nsat\nwrong-scope-mutant-control\nsat\nstale-slot-release-mutant-control\nsat'
+          actual="$(timeout 150 z3 -smt2 models/security_lease_transition.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
