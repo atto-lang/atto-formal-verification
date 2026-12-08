@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/cancellation-lock-cleanup-v1.smt2'
       - 'models/lifecycle-retirement-v1.smt2'
+      - 'models/retirement-interleaving-v1.smt2'
       - 'models/multi-lock-cancel-unwind-v1.mjs'
       - 'docs/proposals/cancellation-lock-cleanup-v1.md'
       - '.github/workflows/cancellation-lock-cleanup-v1.yml'
@@ -62,3 +63,14 @@ jobs:
           cat "$RUNNER_TEMP/lifecycle.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY obligations=7 mutation_witnesses=5 nonvacuity=3'
+      - name: Verify bounded cancellation and completion interleavings
+        run: |
+          set -euo pipefail
+          src=models/retirement-interleaving-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = 5b01e9c4e9436defef0f9fcc54e88b9aa24f4d6e
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/interleaving.out" 2> "$RUNNER_TEMP/interleaving.err"
+          test ! -s "$RUNNER_TEMP/interleaving.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/interleaving.out"
+          cat "$RUNNER_TEMP/interleaving.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY obligations=6 defect_controls=3 nonvacuity=3'
