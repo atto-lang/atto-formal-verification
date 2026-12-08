@@ -7,6 +7,7 @@ on:
     paths:
       - models/sparse_auth_invalidation_v1.py
       - models/receipt-reclaim-v1.smt2
+      - models/cumulative-ack-v1.smt2
       - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
@@ -35,6 +36,7 @@ on:
     paths:
       - models/sparse_auth_invalidation_v1.py
       - models/receipt-reclaim-v1.smt2
+      - models/cumulative-ack-v1.smt2
       - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
@@ -248,3 +250,10 @@ jobs:
           cat /tmp/reclaim-results
           printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat > /tmp/reclaim-expected
           diff -u /tmp/reclaim-expected /tmp/reclaim-results
+      - name: Execute cumulative acknowledgement obligations
+        run: |
+          set -euo pipefail
+          z3 models/cumulative-ack-v1.smt2 > /tmp/cumulative-ack-results
+          cat /tmp/cumulative-ack-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat > /tmp/cumulative-ack-expected
+          diff -u /tmp/cumulative-ack-expected /tmp/cumulative-ack-results
