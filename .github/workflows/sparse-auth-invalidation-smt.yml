@@ -27,6 +27,7 @@ on:
       - models/auth_bounded_history_stream_v1.smt2
       - models/auth_compact_state_install_v1.smt2
       - models/auth_replay_attestation_v1.smt2
+      - models/auth_incremental_replay_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
@@ -53,6 +54,7 @@ on:
       - models/auth_bounded_history_stream_v1.smt2
       - models/auth_compact_state_install_v1.smt2
       - models/auth_replay_attestation_v1.smt2
+      - models/auth_incremental_replay_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -230,3 +232,10 @@ jobs:
           cat /tmp/fresh-delivery-results
           printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat sat > /tmp/fresh-delivery-expected
           diff -u /tmp/fresh-delivery-expected /tmp/fresh-delivery-results
+      - name: Check incremental replay equivalence and policy binding
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nsat\nunsat\nunsat\nunsat\nsat\nsat')
+          actual=$(z3 models/auth_incremental_replay_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
