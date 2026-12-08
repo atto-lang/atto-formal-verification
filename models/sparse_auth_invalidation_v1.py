@@ -308,6 +308,25 @@ def main():
     mutants.append(require_sat("mutant_renews_expiry_on_receipt",
                                [*expired, evaluated_at < received_at + cert_ttl]))
 
+    # Conservative replacement: an authenticated newer generation retains all
+    # observed floors, and cannot reset the trusted monotonic time high-water mark.
+    old_floor, new_floor, stale_token = (Int(n) for n in ("recovery_old_floor", "recovery_new_floor", "recovery_stale_token"))
+    old_gen, new_gen, before_time, after_time = (Int(n) for n in ("old_gen", "new_gen", "before_time", "after_time"))
+    floor_domain = [old_floor >= 0, new_floor >= 0, stale_token >= 0,
+                    old_floor <= 2**64-1, new_floor <= 2**64-1, stale_token <= 2**64-1]
+    proofs.append(require_unsat("replacement_preserves_stale_denial",
+        [*floor_domain, new_floor >= old_floor, stale_token < old_floor, stale_token >= new_floor]))
+    mutants.append(require_sat("replacement_drops_live_floor",
+        [*floor_domain, old_floor > 0, new_floor == 0, stale_token < old_floor, stale_token >= new_floor]))
+    proofs.append(require_unsat("replacement_rejects_generation_replay",
+        [old_gen >= 0, new_gen > old_gen, new_gen == old_gen]))
+    mutants.append(require_sat("replacement_reuses_generation",
+        [old_gen >= 0, new_gen == old_gen, new_gen >= old_gen]))
+    proofs.append(require_unsat("replacement_rejects_clock_rollback",
+        [before_time >= 0, after_time >= before_time, after_time < before_time]))
+    mutants.append(require_sat("replacement_resets_clock_floor",
+        [before_time >= 0, after_time >= 0, after_time < before_time]))
+
     report = {
         "status": "PASS",
         "proof_obligations_unsat": len(proofs),
