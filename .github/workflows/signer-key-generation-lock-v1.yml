@@ -29,3 +29,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           node models/signer-key-generation-lock-v1.mjs
           python3 models/sqlite-authority-v3/test_rotation.py
+          cd models/sqlite-authority-v3
+          python3 rotation_vectors.py
+          node verify_rotation_vectors.mjs
