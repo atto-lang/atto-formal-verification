@@ -9,6 +9,7 @@ on:
       - 'models/temporal-cached-charge-v1.mjs'
       - 'models/temporal-cached-charge-v1.smt2'
       - 'models/hierarchical-payload-v2.smt2'
+      - 'models/generation-fenced-transfer-v1.smt2'
       - 'models/hierarchical-split-reservation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
       - 'models/heap-reservation-v1.c'
@@ -129,3 +130,9 @@ jobs:
           assert.equal(r.mutations.length,5);
           assert.ok(r.mutations.every(x=>typeof x.bad==='string'&&x.bad.length>0));
           JS
+      - name: Verify generation-fenced ownership transfer (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          z3 models/generation-fenced-transfer-v1.smt2 > /tmp/transfer-proof.txt
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n' > /tmp/transfer-expected.txt
+          diff -u /tmp/transfer-expected.txt /tmp/transfer-proof.txt
