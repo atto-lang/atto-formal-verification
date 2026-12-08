@@ -10,6 +10,7 @@ export function createAuthorityReference(){
  const scope=o=>scopeFields.map(k=>o[k]);
  const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  const fixed=(o,ks)=>has(o,ks)&&Object.keys(o).length===ks.length;
+ const dense=xs=>Array.isArray(xs)&&Array.from({length:xs.length},(_,i)=>Object.hasOwn(xs,i)).every(Boolean);
  const config="fixed-n1-n2-n3-v1";
  const common=["kind","scope","config","term","index","prior","owner","epoch"];
  const grantFields=[...common,"previousOwner","previousEpoch"];
@@ -19,7 +20,7 @@ export function createAuthorityReference(){
   return {scope:scope(s),config,term:0,index:0,prefix:"genesis",owner:null,epoch:0,value:0,receipts:[],outbox:[]};
  }
  function encode(e){
-  if(!e||!Array.isArray(e.scope)||e.scope.length!==5||!e.scope.every(str)||!str(e.config)||
+  if(!e||!Array.isArray(e.scope)||e.scope.length!==5||!dense(e.scope)||!e.scope.every(str)||!str(e.config)||
      !integer(e.term)||!e.term||!integer(e.index)||!e.index||e.index>limit||typeof e.prior!=="string"||
      e.prior.length>65536||!members.includes(e.owner)||!integer(e.epoch)||!e.epoch)return null;
   const a=[e.kind,e.scope,e.config,e.term,e.index,e.prior,e.owner,e.epoch];
@@ -29,7 +30,7 @@ export function createAuthorityReference(){
  }
  const ballot=e=>JSON.stringify(["election",e.scope,e.config,e.term,e.owner]);
  function quorum(records,expected){
-  return Array.isArray(records)&&records.length>=2&&records.length<=3&&records.every(r=>fixed(r,["member","binding","durable"])&&members.includes(r.member)&&r.durable===true&&r.binding===expected)&&new Set(records.map(r=>r.member)).size===records.length;
+  return Array.isArray(records)&&records.length>=2&&records.length<=3&&dense(records)&&records.every(r=>fixed(r,["member","binding","durable"])&&members.includes(r.member)&&r.durable===true&&r.binding===expected)&&new Set(records.map(r=>r.member)).size===records.length;
  }
  function certificates(e,ids=["n1","n2"]){
   const make=binding=>ids.map(member=>({member,binding,durable:true}));
@@ -87,6 +88,13 @@ export function verifyBoundAuthority(){
  }
  for(const bad of [[null,c.acks[1]],[c.acks[0],c.acks[0]],[{...c.acks[0],member:"outsider"},c.acks[1]],[{...c.acks[0],durable:false},c.acks[1]]]){
   check(s,e,{votes:c.votes,acks:bad},false,"invalid ack");
+ }
+ for(const field of ["votes","acks"]){
+  for(const n of [2,3])for(let hole=0;hole<n;hole++){
+   const records=certificates(e,["n1","n2","n3"])[field].slice(0,n);
+   delete records[hole];
+   check(s,e,{...c,[field]:records},false,"sparse "+field);
+  }
  }
  check(s,Object.create(e),c,false,"inherited command");
  check(s,{...e,result:999},c,false,"caller-supplied result");
