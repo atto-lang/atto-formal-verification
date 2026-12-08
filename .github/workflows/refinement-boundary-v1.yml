@@ -46,3 +46,14 @@ jobs:
           cat "$RUNNER_TEMP/admission.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY: obligations=2 mutation_witnesses=3 positive_controls=2'
+      - name: Check signed refinement composition and mutation witnesses
+        run: |
+          set -euo pipefail
+          src=models/refinement-composition-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = d1d30acf65929f2830881c14eb14e8fc7d4ead34
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/composition.out" 2> "$RUNNER_TEMP/composition.err"
+          test ! -s "$RUNNER_TEMP/composition.err"
+          printf '%s\n' unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/composition.out"
+          cat "$RUNNER_TEMP/composition.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY: obligations=3 mutation_witnesses=3 positive_controls=2'
