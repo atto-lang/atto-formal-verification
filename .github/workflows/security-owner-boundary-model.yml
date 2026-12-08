@@ -19,6 +19,7 @@ on:
       - 'models/security_crash_rank.smt2'
       - 'models/security_atomic_receipt.smt2'
       - 'models/security_durable_receipt.smt2'
+      - 'models/security_restart_fencing.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -169,3 +170,11 @@ jobs:
 
       - name: Require cleanup ownership and publication proof with mutations
         run: python3 models/security_cleanup_publication.py
+      - name: Require exact restart fencing transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'restart-denial-is-atomic\nunsat\nunconfirmed-quiescence-denied\nunsat\nsuccessful-restart-strictly-advances-epoch\nunsat\nold-authority-rejected-after-restart\nunsat\nepoch-exhaustion-terminal\nunsat\ncommitted-restart-archives-receipt-and-clears-pins\nunsat\nvalid-restart-control\nsat\nprecommit-abort-control\nsat\nstale-epoch-control\nsat\nunchecked-reset-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_restart_fencing.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
