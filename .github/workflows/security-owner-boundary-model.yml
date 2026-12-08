@@ -9,6 +9,8 @@ on:
       - 'models/security_identity_linearization.smt2'
       - 'models/security_retirement_atomicity.smt2'
       - 'models/security_retirement_inventory.smt2'
+      - 'models/security_cleanup_publication.smt2'
+      - 'models/security_cleanup_publication.py'
       - 'models/security_cancellation.smt2'
       - 'models/security_cancellation_model.py'
       - 'models/security_cancellation_linearization.smt2'
@@ -164,3 +166,6 @@ jobs:
           assert rows[0]["baseline"] == {"states":1580,"checks":25280,"accepted":6468,"cancel_cleanup_transitions":1648,"retirement_transitions":4,"violations":0}
           assert {row["mutant"] for row in rows[1:] if row.get("violation")} == {"cancel_drops_pins","exit_with_pins","cancel_allows_acquire","stale_consumes_live","foreign_release","partial_retirement","retire_while_pinned"}
           PY
+
+      - name: Require cleanup ownership and publication proof with mutations
+        run: python3 models/security_cleanup_publication.py
