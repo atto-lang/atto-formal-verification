@@ -146,3 +146,36 @@ function runLeaseFreshnessModel(){
   return {baseline,mutants};
 }
 console.log(JSON.stringify(runLeaseFreshnessModel(), null, 2));
+
+// Reduced-width geometry implementation versus independent exact-integer oracle.
+function runCheckedGeometryModel(){
+  const alignments=[0,1,2,3,4,8,16], max=15, limit=max+1;
+  const mutants=["wrap-allocation-end","wrap-access-end","offset-only-alignment","zero-width","one-past","non-power-of-two"];
+  const witnesses={};let checked=0,accepted=0;
+  function admit(base,len,off,width,align,m){
+    if(len===0||(!width&&m!=="zero-width")||!align)return false;
+    if(m!=="non-power-of-two"&&!(align>0&&(align&(align-1))===0))return false;
+    if(m==="wrap-allocation-end"){if((base+len)%limit>limit)return false;}
+    else if(len>limit-base)return false;
+    if(m==="wrap-access-end"){if((off+width)%limit>len)return false;}
+    else if(m==="one-past"){if(width>len||off>len-width+1)return false;}
+    else if(width>len||off>len-width)return false;
+    const start=base+off;
+    return (m==="offset-only-alignment"?off:start)%align===0;
+  }
+  function oracle(base,len,off,width,align){
+    const B=BigInt(base),L=BigInt(len),O=BigInt(off),W=BigInt(width),A=BigInt(align);
+    if(L<=0n||W<=0n||![1n,2n,4n,8n,16n].includes(A))return false;
+    const end=B+L,start=B+O,last=start+W-1n;
+    return end<=16n&&start>=B&&last>=start&&last<end&&start%A===0n;
+  }
+  for(let base=0;base<=max;base++)for(let len=0;len<=max;len++)for(let off=0;off<=max;off++)for(let width=0;width<=max;width++)for(const align of alignments){
+    const expected=oracle(base,len,off,width,align),actual=admit(base,len,off,width,align,"");checked++;
+    if(actual!==expected)throw Error(JSON.stringify({base,len,off,width,align,expected,actual}));
+    if(actual)accepted++;
+    for(const m of mutants)if(!witnesses[m]&&admit(base,len,off,width,align,m)!==expected)witnesses[m]={base,len,off,width,align,expected,actual:!expected};
+  }
+  if(!accepted||accepted===checked||Object.keys(witnesses).length!==mutants.length)throw Error("vacuous geometry model");
+  return {addressBits:4,checked,accepted,denied:checked-accepted,witnesses};
+}
+console.log(JSON.stringify(runCheckedGeometryModel(), null, 2));
