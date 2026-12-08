@@ -27,6 +27,7 @@ on:
       - 'models/security_queue_fence.smt2'
       - 'models/security_queue_recovery.smt2'
       - 'models/security_structured_cancellation.smt2'
+      - 'models/security_task_ledger_fence.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -239,5 +240,13 @@ jobs:
           set -euo pipefail
           expected=$'descendants-sealed\nunsat\nunrelated-scope-preserved\nunsat\ncancellation-monotonic\nunsat\ncancelled-parent-denies-child\nunsat\nlive-child-blocks-exit\nunsat\nlive-pin-blocks-exit\nunsat\ndenied-exit-preserves-inventory\nunsat\nspawn-before-cancel-control\nsat\nunrelated-live-control\nsat\nquiescent-exit-control\nsat\nmissing-cascade-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_structured_cancellation.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact task-ledger fence transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'foreign-ledger-denied\nunsat\nwrong-numeric-fields-denied\nunsat\nwrong-stage-denied\nunsat\nissuer-increases\nunsat\nissuer-exhaustion-terminal\nunsat\nordered-pass-induction-step\nunsat\nroot-is-marked\nunsat\nunrelated-root-not-marked\nunsat\nnumeric-alias-mutant-control\nsat\nvalid-receipt-control\nsat\nmissing-parent-mark-mutant-control\nsat\nunrelated-root-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_task_ledger_fence.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
