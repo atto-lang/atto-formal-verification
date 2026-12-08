@@ -31,6 +31,7 @@ on:
       - 'models/security_cancel_fixed_scratch.smt2'
       - 'models/security_cancel_cursor.smt2'
       - 'models/security_nested_signal.smt2'
+      - 'models/security_lexical_dispatch.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -275,5 +276,13 @@ jobs:
           set -euo pipefail
           expected=$'successful-scan-linearizes-at-first-load\nunsat\ncancelled-ancestor-denies-admission\nunsat\nexited-root-denies-admission\nunsat\ncreation-depth-bounded\nunsat\ndepth-exhaustion-denies-construction\nunsat\nactive-chain-control\nsat\nracing-cancellation-control\nsat\nleaf-only-mutant-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_nested_signal.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact lexical dispatch transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'denied-parent-preserves-mailbox\nunsat\nfailed-allocation-preserves-mailbox\nunsat\nqueue-count-nonnegative\nunsat\nforeign-carrier-cannot-dispatch-child\nunsat\ndepth-limit-denies-child-dispatch\nunsat\nindependent-dispatch-control\nsat\nvalid-child-dequeues-once-control\nsat\nearly-dequeue-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_lexical_dispatch.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
