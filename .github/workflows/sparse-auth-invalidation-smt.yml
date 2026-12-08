@@ -8,6 +8,7 @@ on:
       - models/sparse_auth_invalidation_v1.py
       - models/sparse_auth_unsigned_guards_v1.smt2
       - models/sparse_auth_recovery_unsigned_v1.smt2
+      - models/sparse_auth_reclamation_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
@@ -15,6 +16,7 @@ on:
       - models/sparse_auth_invalidation_v1.py
       - models/sparse_auth_unsigned_guards_v1.smt2
       - models/sparse_auth_recovery_unsigned_v1.smt2
+      - models/sparse_auth_reclamation_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -57,5 +59,12 @@ jobs:
           set -euo pipefail
           expected=$(printf 'unsat\nsat\nunsat\nsat\nunsat\nsat\nunsat\nsat')
           actual=$(z3 models/sparse_auth_recovery_unsigned_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+      - name: Check ordered reclamation verdicts
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nsat\nsat\nunsat\nunsat\nsat')
+          actual=$(z3 models/sparse_auth_reclamation_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
