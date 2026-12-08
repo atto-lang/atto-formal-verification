@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { verifyBoundAuthority } from "./nonstop-committed-authority-v2.mjs";
 const MEMBERS = ["n1", "n2", "n3"], QUORUM = 2;
+const dense = xs => Array.isArray(xs) && Array.from({length:xs.length},(_,i)=>Object.hasOwn(xs,i)).every(Boolean);
 const unique = (xs, key) => new Set(xs.map(x => x[key])).size === xs.length;
 const vote = (voter, candidate="n1", term=1, persisted=true, fresh=true) => ({voter,candidate,term,persisted,fresh});
 const ack = (replica, term=1, index=1, durable=true, prefixDigest=`prefix:${term}:${index}`) => ({replica,term,index,durable,prefixDigest});
 export function electionOK(c, leader, term) {
-  if (!c || !Array.isArray(c.votes) || !MEMBERS.includes(leader) ||
+  if (!c || !dense(c.votes) || !MEMBERS.includes(leader) ||
       !Number.isSafeInteger(term) || term < 1) return false;
   if (c.votes.some(v => !v || !MEMBERS.includes(v.voter) || !MEMBERS.includes(v.candidate) ||
       !Number.isSafeInteger(v.term) || v.term < 1 ||
@@ -17,7 +18,7 @@ export function electionOK(c, leader, term) {
     v.persisted===true && v.fresh===true).length >= QUORUM;
 }
 export function leadersFromVoteJournal(journal, term) {
-  if (!Array.isArray(journal) || !Number.isSafeInteger(term) || term < 1) return [];
+  if (!dense(journal) || !Number.isSafeInteger(term) || term < 1) return [];
   if (journal.some(v => !v || !MEMBERS.includes(v.voter) || !MEMBERS.includes(v.candidate) ||
       !Number.isSafeInteger(v.term) || v.term < 1 ||
       typeof v.persisted !== "boolean" || typeof v.fresh !== "boolean")) return [];
@@ -29,7 +30,7 @@ export function leadersFromVoteJournal(journal, term) {
     v.persisted===true && v.fresh===true).length >= QUORUM);
 }
 export function commitOK(c, election, leader, term, index, prefixDigest) {
-  if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) ||
+  if (!electionOK(election,leader,term) || !c || !dense(c.acks) ||
       !Number.isSafeInteger(index) || index < 1 || typeof prefixDigest!=="string" || prefixDigest.length===0) return false;
   if (c.acks.some(a => !a || !MEMBERS.includes(a.replica) ||
       !Number.isSafeInteger(a.term) || a.term < 1 ||
@@ -39,9 +40,9 @@ export function commitOK(c, election, leader, term, index, prefixDigest) {
   return c.acks.filter(a => a.term===term && a.index>=index && a.prefixDigest===prefixDigest && a.durable===true).length >= QUORUM;
 }
 export function jointQuorumOK(acks, oldMembers, newMembers, term, index, prefixDigest) {
-  const validMembers = xs => Array.isArray(xs) && xs.length > 0 &&
+  const validMembers = xs => dense(xs) && xs.length > 0 &&
     xs.every(x => typeof x === "string" && x.length > 0) && new Set(xs).size === xs.length;
-  if (!Array.isArray(acks) || !validMembers(oldMembers) || !validMembers(newMembers) ||
+  if (!dense(acks) || !validMembers(oldMembers) || !validMembers(newMembers) ||
       !Number.isSafeInteger(term) || term<1 || !Number.isSafeInteger(index) || index<1 ||
       typeof prefixDigest!=="string" || prefixDigest.length===0) return false;
   if (acks.some(a => !a || (!oldMembers.includes(a.replica) && !newMembers.includes(a.replica)) ||
@@ -59,7 +60,7 @@ export function recoverCommitted(log, commitIndex) {
   let priorTerm=0;
   for(let i=0;i<commitIndex;i++) {
     const entry=log[i];
-    if (!entry || entry.index!==i+1 || !Number.isSafeInteger(entry.term) || entry.term<priorTerm || entry.term<1 || !Array.isArray(entry.durableReplicas) || new Set(entry.durableReplicas).size!==entry.durableReplicas.length || entry.durableReplicas.some(n=>!MEMBERS.includes(n)) || entry.durableReplicas.length<QUORUM) return null;
+    if (!entry || entry.index!==i+1 || !Number.isSafeInteger(entry.term) || entry.term<priorTerm || entry.term<1 || !dense(entry.durableReplicas) || new Set(entry.durableReplicas).size!==entry.durableReplicas.length || entry.durableReplicas.some(n=>!MEMBERS.includes(n)) || entry.durableReplicas.length<QUORUM) return null;
     priorTerm=entry.term;
   }
   return log.slice(0,commitIndex);
@@ -126,6 +127,15 @@ export function run() {
   assert.equal(duplicateAcks.acks.length>=2,true); mutants++;
   assert.equal(jointQuorumOK([null,ack("n2",2,7,true),ack("n3",2,7,true)],oldGroup,newGroup,2,7,"prefix:2:7"),false,"malformed joint acknowledgement rejected"); jointCases++;
   assert.equal(jointQuorumOK([ack("n2",2,7,true),ack("n3",2,7,true),ack("outsider",2,7,true)],oldGroup,newGroup,2,7,"prefix:2:7"),false,"foreign joint acknowledgement rejected"); jointCases++;
+  const sparseVotes=[vote("n1"),vote("n2"),vote("n3")]; delete sparseVotes[2];
+  assert.equal(electionOK({votes:sparseVotes},"n1",1),false); elections++;
+  assert.deepEqual(leadersFromVoteJournal(sparseVotes,1),[]); competingLeaderCases++;
+  const sparseAcks=[ack("n1",2,7,true),ack("n2",2,7,true),ack("n3",2,7,true)]; delete sparseAcks[0];
+  assert.equal(jointQuorumOK(sparseAcks,oldGroup,newGroup,2,7,"prefix:2:7"),false); jointCases++;
+  const sparseMembers=["n1","n2","n3"]; delete sparseMembers[2];
+  assert.equal(jointQuorumOK([ack("n2",2,7,true),ack("n3",2,7,true)],sparseMembers,newGroup,2,7,"prefix:2:7"),false); jointCases++;
+  const sparseReplicas=["n1"]; sparseReplicas.length=2;
+  assert.equal(recoverCommitted([{index:1,term:1,durableReplicas:sparseReplicas}],1),null); recoveryCases++;
   const authority=verifyBoundAuthority();
   assert.equal(authority.status,"PASS");
   effects=authority.checks;
