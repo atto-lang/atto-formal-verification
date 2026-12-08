@@ -33,6 +33,7 @@ on:
       - 'models/security_nested_signal.smt2'
       - 'models/security_lexical_dispatch.smt2'
       - 'models/security_java_link_retirement.smt2'
+      - 'models/security_net_child_debt.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -293,5 +294,13 @@ jobs:
           set -euo pipefail
           expected=$'retired-endpoint-denies-admission\nunsat\nadmitted-link-has-target-membership\nunsat\nwinning-take-clears-both-memberships-and-capture\nunsat\nduplicate-take-denied\nunsat\ncallback-requires-winning-delivery\nunsat\nno-take-preserves-membership\nunsat\ninactive-link-retains-no-inventory\nunsat\nnormal-admission-control\nsat\nimmediate-delivery-admission-control\nsat\nclosed-link-control\nsat\nretained-target-mutant-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_java_link_retirement.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact .NET lexical child debt transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'denied-reservation-preserves-debt\nunsat\nfailed-child-rolls-back-reservation\nunsat\nsuccessful-child-creates-one-debt\nunsat\nlive-child-debt-blocks-parent-exit\nunsat\nsealed-ancestor-denies-child\nunsat\nforeign-carrier-denies-child-and-exit\nunsat\ndepth-cap-denies-child\nunsat\nlive-pin-blocks-reclaim\nunsat\nsuccessful-reservation-control\nsat\nrollback-control\nsat\nquiescent-reclaim-control\nsat\npremature-exit-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_net_child_debt.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
