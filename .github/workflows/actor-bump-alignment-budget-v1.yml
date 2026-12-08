@@ -4,6 +4,8 @@ on:
     paths:
       - models/actor-bump-alignment-budget-v1.mjs
       - models/actor-bump-alignment-budget-v1.smt2
+      - models/actor-bump-wide-u64-v1.smt2
+      - models/actor-bump-u64-reference-v1.c
       - .github/workflows/actor-bump-alignment-budget-v1.yml
 permissions:
   contents: read
@@ -37,3 +39,20 @@ jobs:
           z3 models/actor-bump-alignment-budget-v1.smt2 > /tmp/arena-proof.txt
           printf 'unsat\nunsat\nsat\n' > /tmp/arena-expected.txt
           diff -u /tmp/arena-expected.txt /tmp/arena-proof.txt
+      - name: Verify widened machine-width invariants
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-wide-u64-v1.smt2)" = 968aab81aa7fadf92fb386ec4e0f48b30b4b964a
+          z3 models/actor-bump-wide-u64-v1.smt2 > /tmp/arena-wide-proof.txt
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\n' > /tmp/arena-wide-expected.txt
+          diff -u /tmp/arena-wide-expected.txt /tmp/arena-wide-proof.txt
+      - name: Execute native offset admission reference (HOST_ONLY)
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-u64-reference-v1.c)" = 68009593863f7b32970f53e083ee23832a6b3671
+          for opt in 0 3; do
+            gcc -std=c11 -Wall -Wextra -Werror -O"$opt" models/actor-bump-u64-reference-v1.c -o /tmp/arena-ref
+            /tmp/arena-ref | grep -Fx 'PASS cases=1083521'
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined models/actor-bump-u64-reference-v1.c -o /tmp/arena-ref-san
+          /tmp/arena-ref-san | grep -Fx 'PASS cases=1083521'
