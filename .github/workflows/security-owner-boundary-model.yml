@@ -30,6 +30,7 @@ on:
       - 'models/security_task_ledger_fence.smt2'
       - 'models/security_cancel_fixed_scratch.smt2'
       - 'models/security_cancel_cursor.smt2'
+      - 'models/security_nested_signal.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -266,5 +267,13 @@ jobs:
           set -euo pipefail
           expected=$'ordered-cursor-induction\nunsat\nunrelated-cancellation-preserved\nunsat\ncancellation-monotone\nunsat\nselected-node-cancelled\nunsat\nscratch-cleared\nunsat\nstale-scratch-mutant-control\nsat\nprior-unrelated-cancel-control\nsat\nroot-selected-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_cancel_cursor.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact nested signal transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'successful-scan-linearizes-at-first-load\nunsat\ncancelled-ancestor-denies-admission\nunsat\nexited-root-denies-admission\nunsat\ncreation-depth-bounded\nunsat\ndepth-exhaustion-denies-construction\nunsat\nactive-chain-control\nsat\nracing-cancellation-control\nsat\nleaf-only-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_nested_signal.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
