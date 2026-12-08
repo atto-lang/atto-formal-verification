@@ -57,3 +57,14 @@ jobs:
           cat "$RUNNER_TEMP/composition.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY: obligations=3 mutation_witnesses=3 positive_controls=2'
+      - name: Verify proposed ordered refinement diagnostics
+        run: |
+          set -euo pipefail
+          src=models/refinement-first-fault-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = 842798a20137a0d9ba19f7001157ffff93f187ea
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/first-fault.out" 2> "$RUNNER_TEMP/first-fault.err"
+          test ! -s "$RUNNER_TEMP/first-fault.err"
+          printf '%s\n' unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/first-fault.out"
+          cat "$RUNNER_TEMP/first-fault.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY: obligations=3 mutation_witnesses=2 positive_controls=2'
