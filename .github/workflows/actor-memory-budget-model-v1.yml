@@ -14,6 +14,7 @@ on:
       - 'models/mailbox-escrow-phase-authority-v2.mjs'
       - 'models/escrow-restart-authority-v1.mjs'
       - 'models/physical-receipt-binding-v1.mjs'
+      - 'models/early-drop-commutation.smt2'
       - 'models/mailbox-receipt-phase-v2.mjs'
       - 'models/hierarchical-split-reservation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
@@ -201,3 +202,9 @@ jobs:
           assert.equal(r.mutations.length,3);
           assert.ok(r.mutations.every(x=>typeof x.bad==='string'));
           JS
+      - name: Verify conditional early release and counterexamples (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          z3 models/early-drop-commutation.smt2 > /tmp/early-drop-proof.txt
+          printf 'unsat\nunsat\nsat\nsat\n' > /tmp/early-drop-expected.txt
+          diff -u /tmp/early-drop-expected.txt /tmp/early-drop-proof.txt
