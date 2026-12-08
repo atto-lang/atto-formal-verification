@@ -10,6 +10,7 @@ on:
       - 'models/lifecycle-no-aba-v1.smt2'
       - 'models/control-rollback-v1.smt2'
       - 'models/control-two-child-publication-v1.smt2'
+      - 'models/control-registry-observation-v1.smt2'
       - 'models/multi-lock-cancel-unwind-v1.mjs'
       - 'docs/proposals/cancellation-lock-cleanup-v1.md'
       - '.github/workflows/cancellation-lock-cleanup-v1.yml'
@@ -131,3 +132,14 @@ jobs:
           cat "$RUNNER_TEMP/two-child.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY obligations=5 defect_controls=4 nonvacuity=3'
+      - name: Verify abstract registry observation and rollback visibility
+        run: |
+          set -euo pipefail
+          src=models/control-registry-observation-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = 08aded65a1a06094fc84c63504c44bb78eef6005
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/registry-observation.out" 2> "$RUNNER_TEMP/registry-observation.err"
+          test ! -s "$RUNNER_TEMP/registry-observation.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/registry-observation.out"
+          cat "$RUNNER_TEMP/registry-observation.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY obligations=4 defect_controls=3 nonvacuity=3'
