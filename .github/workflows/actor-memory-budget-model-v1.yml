@@ -9,6 +9,7 @@ on:
       - 'models/temporal-cached-charge-v1.mjs'
       - 'models/temporal-cached-charge-v1.smt2'
       - 'models/hierarchical-payload-v2.smt2'
+      - 'models/hierarchical-split-reservation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
       - 'models/heap-reservation-v1.c'
       - 'models/heap-reservation-v1.smt2'
@@ -116,3 +117,15 @@ jobs:
           z3 models/hierarchical-payload-v2.smt2 > /tmp/hierarchy-proof.txt
           printf 'unsat\nunsat\nsat\nsat\nsat\nsat\n' > /tmp/hierarchy-expected.txt
           diff -u /tmp/hierarchy-expected.txt /tmp/hierarchy-proof.txt
+      - name: Verify split hierarchical reservation (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/hierarchical-split-reservation-v1.mjs > /tmp/split-reservation.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('/tmp/split-reservation.json','utf8'));
+          assert.deepEqual(r.baseline,{states:457,transitions:9597,accepted:2288,denied:7309});
+          assert.equal(r.mutations.length,5);
+          assert.ok(r.mutations.every(x=>typeof x.bad==='string'&&x.bad.length>0));
+          JS
