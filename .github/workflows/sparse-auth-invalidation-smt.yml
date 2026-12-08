@@ -13,6 +13,7 @@ on:
       - models/sparse_auth_reclamation_v1.smt2
       - models/sparse_auth_atomic_reclaim_v1.smt2
       - models/unsigned_storage_order_v1.smt2
+      - models/auth_scope_commit_fence_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
@@ -25,6 +26,7 @@ on:
       - models/sparse_auth_reclamation_v1.smt2
       - models/sparse_auth_atomic_reclaim_v1.smt2
       - models/unsigned_storage_order_v1.smt2
+      - models/auth_scope_commit_fence_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -104,3 +106,10 @@ jobs:
           cat /tmp/auth-stream-results
           printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat > /tmp/auth-stream-expected
           diff -u /tmp/auth-stream-expected /tmp/auth-stream-results
+      - name: Check four-scope authorization commit-fence verdicts
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nsat\nunsat\nsat\nunsat\nsat\nunsat\nsat\nunsat\nsat')
+          actual=$(z3 models/auth_scope_commit_fence_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
