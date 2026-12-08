@@ -6,6 +6,7 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/canonical_scope_v1.smt2
       - models/integrated_auth_cache_v1.smt2
       - models/authenticated_certificate_v1.smt2
       - models/authenticated_stream_v1.smt2
@@ -23,6 +24,7 @@ on:
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/canonical_scope_v1.smt2
       - models/integrated_auth_cache_v1.smt2
       - models/authenticated_certificate_v1.smt2
       - models/authenticated_stream_v1.smt2
@@ -149,3 +151,10 @@ jobs:
           actual=$(z3 models/auth_key_rotation_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute canonical scope proof obligations
+        run: |
+          set -euo pipefail
+          z3 models/canonical_scope_v1.smt2 > /tmp/auth-scope-results
+          cat /tmp/auth-scope-results
+          printf '%s\n' unsat sat unsat sat unsat sat > /tmp/auth-scope-expected
+          diff -u /tmp/auth-scope-expected /tmp/auth-scope-results
