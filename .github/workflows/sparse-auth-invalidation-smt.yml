@@ -6,11 +6,13 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/sparse_auth_unsigned_guards_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/sparse_auth_unsigned_guards_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -41,3 +43,10 @@ jobs:
         run: /usr/bin/python3 -m py_compile models/sparse_auth_invalidation_v1.py
       - name: Check fail-closed properties and mutant witnesses
         run: /usr/bin/python3 models/sparse_auth_invalidation_v1.py
+      - name: Check ordered unsigned guard verdicts
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nsat\nunsat\nsat\nunsat\nsat\nunsat\nsat')
+          actual=$(z3 models/sparse_auth_unsigned_guards_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
