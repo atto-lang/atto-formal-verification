@@ -217,3 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           node models/generator-use-def-worklist-v1.mjs | grep -Fx '{"cases":32768,"controls":98304,"unreachable_cases":16384}'
+      - name: Verify compact generator layout (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/module-compact-generator-layout-v1.mjs | grep -Fx '{"masks":65536,"offsets":524288,"reuse":65536,"checks":262144}'
