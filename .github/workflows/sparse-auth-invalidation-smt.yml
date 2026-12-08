@@ -6,6 +6,7 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/authenticated_certificate_v1.smt2
       - models/authenticated_stream_v1.smt2
       - models/durable_auth_fence_v1.smt2
       - models/sparse_auth_unsigned_guards_v1.smt2
@@ -19,6 +20,7 @@ on:
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/authenticated_certificate_v1.smt2
       - models/authenticated_stream_v1.smt2
       - models/durable_auth_fence_v1.smt2
       - models/sparse_auth_unsigned_guards_v1.smt2
@@ -113,3 +115,10 @@ jobs:
           actual=$(z3 models/auth_scope_commit_fence_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute authenticated certificate proof obligations
+        run: |
+          set -euo pipefail
+          z3 models/authenticated_certificate_v1.smt2 > /tmp/auth-cert-results
+          cat /tmp/auth-cert-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat > /tmp/auth-cert-expected
+          diff -u /tmp/auth-cert-expected /tmp/auth-cert-results
