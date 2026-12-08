@@ -9,6 +9,13 @@ on:
       - 'models/security_identity_linearization.smt2'
       - 'models/security_retirement_atomicity.smt2'
       - 'models/security_retirement_inventory.smt2'
+      - 'models/security_cancellation.smt2'
+      - 'models/security_cancellation_linearization.smt2'
+      - 'models/security_wasm_identity_boundary.smt2'
+      - 'models/security_crash_atomicity.smt2'
+      - 'models/security_crash_rank.smt2'
+      - 'models/security_atomic_receipt.smt2'
+      - 'models/security_durable_receipt.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -86,5 +93,61 @@ jobs:
           set -euo pipefail
           expected=$'denial-preserves-arbitrary-index\nunsat\nsuccess-removes-every-member\nunsat\nforeign-record-unchanged\nunsat\npinned-member-blocks-commit\nunsat\nno-reopen\nunsat\nquiescent-member-control\nsat\nmissed-pin-mutant-control\nsat\nascending-lock-cycle\nunsat\nunordered-lock-cycle-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_retirement_inventory.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_cancellation.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'cancel-preserves-pins\nunsat\ncancel-preserves-other-scopes\nunsat\ncancel-denies-new-acquire\nunsat\nretiring-denies-new-acquire\nunsat\nfresh-acquire-preserves-existing-token\nunsat\nforeign-or-stale-release-atomic\nunsat\nrelease-preserves-unrelated-token\nunsat\nexit-with-live-pin-denied\nunsat\ncancelled-scope-cleanup-control\nsat\nquiescent-cancelled-exit-control\nsat\ncancel-drops-pin-mutant-control\nsat\nunchecked-exit-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_cancellation.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_cancellation_linearization.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'cancel-first-denies-acquire\nunsat\nexisting-pin-preserved\nunsat\nacquire-first-pin-preserved\nunsat\nno-acquire-after-race-cancellation\nunsat\nfinish-requires-release-and-exit\nunsat\nfinish-before-exit-denied\nunsat\nacquire-first-control\nsat\ncancel-first-control\nsat\nvalid-cleanup-order\nsat\npremature-retirement-mutant\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_cancellation_linearization.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_wasm_identity_boundary.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'scope-narrowing-exact\nunsat\ntoken-narrowing-exact\nunsat\nadmitted-scopes-no-alias\nunsat\nadmitted-tokens-no-alias\nunsat\nadmitted-scope-in-bounds\nunsat\nadmitted-token-in-bounds\nunsat\nunchecked-wrap-control\nsat\nunchecked-token-alias-control\nsat\nvalid-token-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_wasm_identity_boundary.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_crash_atomicity.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'packing-roundtrip\nunsat\nstale-cas-preserves-word\nunsat\nsuccessful-cas-publishes-full-word\nunsat\nbefore-commit-termination-control\nsat\nafter-commit-termination-control\nsat\nsplit-publication-mutant\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_crash_atomicity.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_crash_rank.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'accepted-transition-strictly-increases-rank\nunsat\naccepted-transition-preserves-rank-bound\nunsat\nacquire-release-rank-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_crash_rank.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_atomic_receipt.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'atomic-publication-preserves-state\nunsat\nselected-receipt-published\nunsat\nunrelated-receipt-preserved\nunsat\nretry-cannot-recommit\nunsat\nconflicting-command-cannot-replay\nunsat\nexhaustion-terminal\nunsat\naccepted-sequence-strictly-increases\nunsat\nreplay-preserves-receipt-result\nunsat\nvalid-next-control\nsat\nsuccessful-acquire-replay-control\nsat\ndenied-replay-control\nsat\nunchecked-wrap-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_atomic_receipt.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_durable_receipt.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'precommit-preserves-state-and-receipt\nunsat\ncommit-publishes-state-and-receipt\nunsat\nreplay-cannot-commit-again\nunsat\nwrong-epoch-preserves-state\nunsat\nceiling-terminal\nunsat\nreplay-preserves-result\nunsat\ncommit-control\nsat\nabort-control\nsat\nsplit-commit-mutant\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_durable_receipt.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
