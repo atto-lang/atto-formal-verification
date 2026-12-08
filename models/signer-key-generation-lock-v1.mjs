@@ -27,3 +27,23 @@ function verifyRotation(){
  return {status:"PASS",correct,mutant,scope:"one log slot, three fixed logical voters, three trusted key generations; old signatures retained; no rotation authorization, cryptographic or distributed proof"};
 }
 console.log(JSON.stringify(verifyRotation()));
+
+// Logical identity, not physical key generation, contributes to quorum.
+function verifyGenerationIdentity(){
+ const identities=3,generations=3;
+ const records=Array.from({length:identities*generations},(_,i)=>({id:Math.floor(i/generations),generation:i%generations+1}));
+ const strict=rs=>new Set(rs.map(x=>x.id)).size>=2;
+ const defective=rs=>new Set(rs.map(x=>`${x.id}:${x.generation}`)).size>=2;
+ let sets=0,valid=0,invalid=0,aliasWitnesses=0,firstWitness=null;
+ for(let mask=0;mask<1<<records.length;mask++){
+  const rs=records.filter((_,i)=>mask&(1<<i));
+  const distinct=Array.from({length:identities},(_,id)=>rs.some(r=>r.id===id)).filter(Boolean).length;
+  if(strict(rs)!==(distinct>=2))throw Error("logical identity count discrepancy");
+  if(strict(rs))valid++;else invalid++;
+  if(!strict(rs)&&defective(rs)){aliasWitnesses++;firstWitness??=rs;}
+  sets++;
+ }
+ if(!aliasWitnesses)throw Error("missing rotation alias negative control");
+ return {status:"PASS",sets,valid,invalid,aliasWitnesses,firstWitness,scope:"trusted authenticated records; fixed logical identities and generations; quorum cardinality only; does not authorize mixed-generation certificates"};
+}
+console.log(JSON.stringify(verifyGenerationIdentity()));
