@@ -68,3 +68,14 @@ jobs:
           cat "$RUNNER_TEMP/first-fault.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY: obligations=3 mutation_witnesses=2 positive_controls=2'
+      - name: Verify failure-atomic signed refinement publication
+        run: |
+          set -euo pipefail
+          src=models/refinement-publication-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = 24cc6117173722f900f590a1c4adbbbb2c544960
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/publication.out" 2> "$RUNNER_TEMP/publication.err"
+          test ! -s "$RUNNER_TEMP/publication.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/publication.out"
+          cat "$RUNNER_TEMP/publication.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY: obligations=4 mutation_witnesses=2 positive_controls=2'
