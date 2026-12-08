@@ -9,6 +9,7 @@ on:
       - 'models/queue-lease-version-fence-v1.py'
       - 'models/queue-lease-durable-fence-v1.py'
       - 'models/queue-lease-outbox-v1.py'
+      - 'models/queue-lease-outbox-v1.smt2'
       - '.github/workflows/queue-lease-u64-v1.yml'
   workflow_dispatch:
 permissions:
@@ -60,3 +61,8 @@ jobs:
           test "$(git hash-object models/queue-lease-outbox-v1.py)" = a23e1d89d01da0eb9b15ee28928f0fdac90beecc
           python3 models/queue-lease-outbox-v1.py > "$RUNNER_TEMP/outbox-reference"
           grep -E '^OUTBOX_REFERENCE_PASS crash=10 contests=16 denials=8 mutants=3 sqlite=[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/outbox-reference"
+          test "$(git hash-object models/queue-lease-outbox-v1.smt2)" = 79dadfc2b1b124b78af84a292b8a9db76c2f5ce0
+          z3 -smt2 models/queue-lease-outbox-v1.smt2 > "$RUNNER_TEMP/outbox-verdicts"
+          { for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > "$RUNNER_TEMP/outbox-expected"
+          diff -u "$RUNNER_TEMP/outbox-expected" "$RUNNER_TEMP/outbox-verdicts"
+          echo 'OUTBOX_ATOMIC_MODEL_PASS unsat=8 sat=5 MODEL_ONLY'
