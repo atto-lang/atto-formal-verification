@@ -6,6 +6,7 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/durable_auth_fence_v1.smt2
       - models/sparse_auth_unsigned_guards_v1.smt2
       - models/sparse_auth_recovery_unsigned_v1.smt2
       - models/sparse_auth_reclamation_v1.smt2
@@ -15,6 +16,7 @@ on:
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/durable_auth_fence_v1.smt2
       - models/sparse_auth_unsigned_guards_v1.smt2
       - models/sparse_auth_recovery_unsigned_v1.smt2
       - models/sparse_auth_reclamation_v1.smt2
@@ -77,3 +79,10 @@ jobs:
           actual=$(z3 models/sparse_auth_atomic_reclaim_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute durable fence and retention obligations
+        run: |
+          set -euo pipefail
+          z3 models/durable_auth_fence_v1.smt2 > /tmp/durable-auth-results
+          cat /tmp/durable-auth-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat > /tmp/durable-auth-expected
+          diff -u /tmp/durable-auth-expected /tmp/durable-auth-results
