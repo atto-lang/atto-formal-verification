@@ -8,6 +8,7 @@ on:
       - 'models/security_lease_transition.smt2'
       - 'models/security_identity_linearization.smt2'
       - 'models/security_retirement_atomicity.smt2'
+      - 'models/security_retirement_inventory.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -77,5 +78,13 @@ jobs:
           set -euo pipefail
           expected=$'denial-preserves-all-owners\nunsat\nsuccessful-retirement-closes-all\nunsat\npins-block-retirement\nunsat\nscopes-and-registry-block-retirement\nunsat\nforeign-owner-preserved\nunsat\nclosed-owner-never-reopens\nunsat\nquiescent-success-control\nsat\npinned-later-owner-control\nsat\nsequential-close-mutant\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_retirement_atomicity.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require arbitrary-index retirement and lock-order obligations
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'denial-preserves-arbitrary-index\nunsat\nsuccess-removes-every-member\nunsat\nforeign-record-unchanged\nunsat\npinned-member-blocks-commit\nunsat\nno-reopen\nunsat\nquiescent-member-control\nsat\nmissed-pin-mutant-control\nsat\nascending-lock-cycle\nunsat\nunordered-lock-cycle-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_retirement_inventory.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
