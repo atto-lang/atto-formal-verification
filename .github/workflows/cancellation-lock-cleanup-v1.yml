@@ -7,6 +7,7 @@ on:
       - 'models/retirement-interleaving-v1.smt2'
       - 'models/retirement-worker-history-v1.mjs'
       - 'models/retirement-packed-refinement-v1.smt2'
+      - 'models/lifecycle-no-aba-v1.smt2'
       - 'models/multi-lock-cancel-unwind-v1.mjs'
       - 'docs/proposals/cancellation-lock-cleanup-v1.md'
       - '.github/workflows/cancellation-lock-cleanup-v1.yml'
@@ -95,3 +96,14 @@ jobs:
           cat "$RUNNER_TEMP/packed.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY obligations=5 defect_controls=4 nonvacuity=1'
+      - name: Verify generation-ranked lifecycle no-ABA invariant
+        run: |
+          set -euo pipefail
+          src=models/lifecycle-no-aba-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = af9d31f81d2ba49ff6ab3021d40395babee8c406
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/lifecycle-rank.out" 2> "$RUNNER_TEMP/lifecycle-rank.err"
+          test ! -s "$RUNNER_TEMP/lifecycle-rank.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/lifecycle-rank.out"
+          cat "$RUNNER_TEMP/lifecycle-rank.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY obligations=5 defect_controls=3 nonvacuity=3'
