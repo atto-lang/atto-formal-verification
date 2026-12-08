@@ -9,6 +9,7 @@ on:
       - 'models/retirement-packed-refinement-v1.smt2'
       - 'models/lifecycle-no-aba-v1.smt2'
       - 'models/control-rollback-v1.smt2'
+      - 'models/control-two-child-publication-v1.smt2'
       - 'models/multi-lock-cancel-unwind-v1.mjs'
       - 'docs/proposals/cancellation-lock-cleanup-v1.md'
       - '.github/workflows/cancellation-lock-cleanup-v1.yml'
@@ -119,3 +120,14 @@ jobs:
           cat "$RUNNER_TEMP/control-rollback.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY obligations=7 defect_controls=4 nonvacuity=2'
+      - name: Verify two-child publication and ancestor fence ordering
+        run: |
+          set -euo pipefail
+          src=models/control-two-child-publication-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = 54f01fb918a0df8ac1884721f481dffe0a2c18b3
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/two-child.out" 2> "$RUNNER_TEMP/two-child.err"
+          test ! -s "$RUNNER_TEMP/two-child.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/two-child.out"
+          cat "$RUNNER_TEMP/two-child.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY obligations=5 defect_controls=4 nonvacuity=3'
