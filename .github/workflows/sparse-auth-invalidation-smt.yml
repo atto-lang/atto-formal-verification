@@ -25,6 +25,7 @@ on:
       - models/auth_certified_history_install_v1.smt2
       - models/auth_bounded_history_stream_v1.smt2
       - models/auth_compact_state_install_v1.smt2
+      - models/auth_replay_attestation_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
@@ -49,6 +50,7 @@ on:
       - models/auth_certified_history_install_v1.smt2
       - models/auth_bounded_history_stream_v1.smt2
       - models/auth_compact_state_install_v1.smt2
+      - models/auth_replay_attestation_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -212,3 +214,10 @@ jobs:
           cat /tmp/delivery-results
           printf '%s\n' unsat sat unsat sat unsat sat unsat sat sat unsat sat > /tmp/delivery-expected
           diff -u /tmp/delivery-expected /tmp/delivery-results
+      - name: Check deterministic map replay and negative controls
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nsat\nunsat\nunsat\nunsat\nsat')
+          actual=$(z3 models/auth_replay_attestation_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
