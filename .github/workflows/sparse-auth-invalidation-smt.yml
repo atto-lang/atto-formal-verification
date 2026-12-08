@@ -6,6 +6,7 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/receipt-reclaim-v1.smt2
       - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
@@ -33,6 +34,7 @@ on:
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/receipt-reclaim-v1.smt2
       - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
@@ -239,3 +241,10 @@ jobs:
           actual=$(z3 models/auth_incremental_replay_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute receipt reclamation obligations
+        run: |
+          set -euo pipefail
+          z3 models/receipt-reclaim-v1.smt2 > /tmp/reclaim-results
+          cat /tmp/reclaim-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat > /tmp/reclaim-expected
+          diff -u /tmp/reclaim-expected /tmp/reclaim-results
