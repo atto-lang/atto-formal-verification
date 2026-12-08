@@ -59,10 +59,26 @@ export function createAuthorityReference(){
   const r={key:k,delta:e.delta,result};
   return {ok:true,duplicate:!!old,result,state:{...s,index:e.index,prefix:b,value,receipts:old?s.receipts:[...s.receipts,r],outbox:old?s.outbox:[...s.outbox,r]}};
  }
- return {init,entry,apply,certificates,encode};
+ function recover(initial,history,anchor){
+  // The anchor is independently trusted and nonrollbackable; it is NOT
+  // obtained from the untrusted history. Replay only its committed prefix.
+  if(!initial||initial.index!==0||initial.prefix!=="genesis"||!anchor||
+     !integer(anchor.index)||anchor.index>limit||!equal(anchor.scope,initial.scope)||
+     anchor.config!==initial.config||typeof anchor.prefix!=="string"||
+     !Array.isArray(history)||history.length<anchor.index)return null;
+  let state=initial;
+  for(let i=0;i<anchor.index;i++){
+   if(!Object.hasOwn(history,i)||!fixed(history[i],["entry","certificate"]))return null;
+   const item=history[i],r=apply(state,item.entry,item.certificate);
+   if(!r.ok)return null;
+   state=r.state;
+  }
+  return state.index===anchor.index&&state.prefix===anchor.prefix?state:null;
+ }
+ return {init,entry,apply,certificates,encode,recover};
 }
 export function verifyBoundAuthority(){
- const {init,entry,apply,certificates}=createAuthorityReference();
+ const {init,entry,apply,certificates,recover}=createAuthorityReference();
  const assert=(x,m)=>{if(!x)throw Error(m)};
  const a=init({tenant:"t",cluster:"c",namespace:"ns",actor:"a",incarnation:"i"});
  const grant=(s,term,owner)=>entry(s,"grant",{term,owner,epoch:s.epoch+1,previousEpoch:s.epoch,previousOwner:s.owner});
@@ -114,6 +130,20 @@ export function verifyBoundAuthority(){
   const ids=["n1","n2","n3"].filter((_,i)=>mask&(1<<i));
   check(s,e,certificates(e,ids),ids.length>=2,"quorum mask");
  }
- return {status:"PASS",checks,accepts,rejections,scope:"fixed membership, trusted authenticated records, canonical symbolic binding, atomic immutable state, at most eight entries; no cryptography or network/real storage proof"};
+ const history=[{entry:g,certificate:gc},{entry:e,certificate:c}];
+ const anchor={scope:t.scope,config:t.config,index:t.index,prefix:t.prefix};
+ const recovered=recover(a,history,anchor);
+ assert(JSON.stringify(recovered)===JSON.stringify(t),"committed recovery mismatch");
+ assert(recover(a,history.slice(0,1),anchor)===null,"truncated prefix");
+ assert(recover(a,[history[0],{entry:{...e,delta:-1},certificate:c}],anchor)===null,"changed entry");
+ const fork={...e,delta:-1},forkHistory=[history[0],{entry:fork,certificate:certificates(fork)}];
+ assert(recover(a,forkHistory,anchor)===null,"different certified history");
+ assert(recover(a,history,{...anchor,scope:["other",...anchor.scope.slice(1)]})===null,"foreign anchor");
+ assert(recover(a,history,{...anchor,config:"foreign"})===null,"foreign configuration");
+ assert(recover(a,history,{...anchor,prefix:"old"})===null,"wrong committed prefix");
+ const sparseHistory=[history[0]]; sparseHistory.length=2;
+ assert(recover(a,sparseHistory,anchor)===null,"sparse history");
+ assert(JSON.stringify(recover(a,[...history,null],anchor))===JSON.stringify(t),"uncommitted suffix published");
+ return {status:"PASS",checks,accepts,rejections,recoveryChecks:9,scope:"fixed membership, trusted authenticated records, canonical symbolic binding, atomic immutable state, at most eight entries; no cryptography or network/real storage proof"};
 }
 console.log(JSON.stringify(verifyBoundAuthority()));
