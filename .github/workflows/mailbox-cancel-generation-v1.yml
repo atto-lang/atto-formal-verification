@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/mailbox-cancel-generation-v1.mjs'
+      - 'models/mailbox-reservation-cancel-v1.mjs'
       - '.github/workflows/mailbox-cancel-generation-v1.yml'
 permissions:
   contents: read
@@ -30,5 +31,8 @@ jobs:
           src=models/mailbox-cancel-generation-v1.mjs
           test "$(git rev-parse HEAD:$src)" = "$(git hash-object --no-filters "$src")"
           node --version
+          node "$src"
+          src=models/mailbox-reservation-cancel-v1.mjs
+          test "$(git rev-parse HEAD:$src)" = "$(git hash-object --no-filters "$src")"
           node "$src"
           test -z "$(git status --porcelain)"
