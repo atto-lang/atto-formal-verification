@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/cancellation-lock-cleanup-v1.smt2'
+      - 'models/multi-lock-cancel-unwind-v1.mjs'
       - 'docs/proposals/cancellation-lock-cleanup-v1.md'
       - '.github/workflows/cancellation-lock-cleanup-v1.yml'
 permissions:
@@ -41,3 +42,11 @@ jobs:
           cat "$RUNNER_TEMP/cancel-lock.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY obligations=7 mutation_witnesses=4 nonvacuity=2'
+      - name: Explore bounded multi-lock unwind at exact head
+        run: |
+          set -euo pipefail
+          src=models/multi-lock-cancel-unwind-v1.mjs
+          test "$(git rev-parse HEAD:$src)" = "$(git hash-object --no-filters "$src")"
+          node --version
+          timeout 60s node "$src"
+          test -z "$(git status --porcelain)"

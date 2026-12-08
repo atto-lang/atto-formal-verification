@@ -20,3 +20,9 @@ All nine compiler/runtime lanes (java, rs, llvm, net, cranelift, wasm, js, forge
 
 ## Local evidence
 Z3 4.13.3.0 via libz3: seven UNSAT and six SAT verdicts, in order. Exact input Git blob 7547bcbf75ff9e9482fc92cce3c93e45ff1ed330. Hosted workflow is a separate pinned solver replay. No cross-org transfer or secrets.
+
+## Multiple-lock unwind extension
+
+Separate bounded candidate model: two tasks, two exclusive globally ordered locks, two generations per task. Each task maintains a stack; acquisition is strictly increasing, release/cleanup is LIFO, cancellation blocks acquisition, and terminal publication requires an empty stack. A matching scheduled cleanup reduces the rank (remaining stack length + 1) until terminal. This does not assert fairness, actual blocking wait-graph deadlock freedom, memory ordering, exception unwinding implementation or backend refinement.
+
+Authoring runtime: 212 reachable states, 6784 transition evaluations, 772 state-changing transitions, all 36 generation/phase pairs. Seven defective variants detected: stale-ticket -> stale-ticket; late-acquire -> late-acquire; reverse-order -> lock-order; peer-release -> peer-lock; early-terminal -> terminal-debt; wrong-unwind -> unwind-order; stalled-cleanup -> cleanup-progress. Actual hosted execution is separate evidence. All nine backend implementations remain unqualified.
