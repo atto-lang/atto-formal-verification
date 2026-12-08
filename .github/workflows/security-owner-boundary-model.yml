@@ -1,0 +1,29 @@
+name: Security owner boundary bounded model
+on:
+  pull_request:
+    paths:
+      - 'models/security_owner_boundary_v1.mjs'
+      - '.github/workflows/security-owner-boundary-model.yml'
+  push:
+    branches:
+      - audit/security-owner-boundary-model-20261207
+permissions:
+  contents: read
+jobs:
+  bounded-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Pin source head and execute model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse 'HEAD^{tree}'
+          node --version
+          node models/security_owner_boundary_v1.mjs
