@@ -1,0 +1,39 @@
+name: Actor memory budget models (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/actor-memory-budget-conservation-v1.mjs'
+      - 'models/hierarchical-memory-generation-v1.mjs'
+      - '.github/workflows/actor-memory-budget-model-v1.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check immutable source and run models
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          node models/actor-memory-budget-conservation-v1.mjs > /tmp/accounting.json
+          node models/hierarchical-memory-generation-v1.mjs > /tmp/hierarchy.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const a=JSON.parse(fs.readFileSync('/tmp/accounting.json','utf8'));
+          const b=JSON.parse(fs.readFileSync('/tmp/hierarchy.json','utf8'));
+          assert.deepEqual(a.baseline,{states:328,edges:8528,accepted:1952,denied:6576});
+          assert.deepEqual(b.baseline,{states:657,edges:41391,admit:4728,deny:36663,stale:3726});
+          assert.equal(a.mutations.length,5);
+          assert.equal(b.mutations.length,4);
+          assert.ok([...a.mutations,...b.mutations].every(x=>typeof x.bad==='string'&&x.bad.length>0));
+          console.log('MODEL_ONLY: exact census and negative controls passed');
+          JS
