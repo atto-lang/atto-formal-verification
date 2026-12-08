@@ -23,6 +23,7 @@ on:
       - models/auth_key_rotation_v1.smt2
       - models/auth_certified_history_install_v1.smt2
       - models/auth_bounded_history_stream_v1.smt2
+      - models/auth_compact_state_install_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
@@ -45,6 +46,7 @@ on:
       - models/auth_key_rotation_v1.smt2
       - models/auth_certified_history_install_v1.smt2
       - models/auth_bounded_history_stream_v1.smt2
+      - models/auth_compact_state_install_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -194,3 +196,10 @@ jobs:
           cat /tmp/receipt-results
           printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat sat > /tmp/receipt-expected
           diff -u /tmp/receipt-expected /tmp/receipt-results
+      - name: Check compact state installation verdicts
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')
+          actual=$(z3 models/auth_compact_state_install_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
