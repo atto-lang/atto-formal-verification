@@ -34,6 +34,7 @@ on:
       - models/auth_durable_publication_v1.smt2
       - models/auth_business_outbox_fence_v1.smt2
       - models/auth_coordinated_handoff_v1.smt2
+      - models/auth_authenticated_handoff_command_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
@@ -67,6 +68,7 @@ on:
       - models/auth_durable_publication_v1.smt2
       - models/auth_business_outbox_fence_v1.smt2
       - models/auth_coordinated_handoff_v1.smt2
+      - models/auth_authenticated_handoff_command_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -291,5 +293,12 @@ jobs:
           set -euo pipefail
           expected=$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat')
           actual=$(z3 models/auth_coordinated_handoff_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
+      - name: Check authenticated handoff command admission and recovery
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat')
+          actual=$(z3 models/auth_authenticated_handoff_command_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
