@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/nonstop-fencing-reference-v1.mjs'
       - 'models/nonstop-committed-authority-v2.mjs'
+      - 'models/quorum-census.mjs'
       - '.github/workflows/nonstop-fencing-reference.yml'
       - 'docs/proposals/nonstop-fault-tolerance-v1.md'
       - 'docs/proposals/nonstop-security-gates-v1.md'
@@ -12,6 +13,7 @@ on:
     paths:
       - 'models/nonstop-fencing-reference-v1.mjs'
       - 'models/nonstop-committed-authority-v2.mjs'
+      - 'models/quorum-census.mjs'
       - '.github/workflows/nonstop-fencing-reference.yml'
       - 'docs/proposals/nonstop-fault-tolerance-v1.md'
       - 'docs/proposals/nonstop-security-gates-v1.md'
@@ -35,3 +37,4 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           node models/nonstop-fencing-reference-v1.mjs
+          node models/quorum-census.mjs
