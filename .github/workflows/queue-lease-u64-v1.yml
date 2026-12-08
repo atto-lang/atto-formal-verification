@@ -5,6 +5,8 @@ on:
       - 'models/queue-lease-u64-v1.smt2'
       - 'models/queue-lease-isolation-v1.smt2'
       - 'models/queue-lease-history-v1.mjs'
+      - 'models/queue-lease-version-fence-v1.smt2'
+      - 'models/queue-lease-version-fence-v1.py'
       - '.github/workflows/queue-lease-u64-v1.yml'
   workflow_dispatch:
 permissions:
@@ -42,3 +44,11 @@ jobs:
           node --version
           node models/queue-lease-history-v1.mjs > "$RUNNER_TEMP/queue-history.json"
           node -e 'const r=require(process.argv[1]); if(r.scenarios!==1024||r.baseline.histories!==20480||r.baseline.retries!==1056||r.baseline.failures!==0||Object.keys(r.mutants).sort().join(",")!=="identity-blind,inclusive-expiry,stale-publish"||Object.values(r.mutants).some(m=>m.failures!==1||!m.witness)) process.exit(1); console.log("QUEUE_LEASE_HISTORY_PASS scenarios=1024 histories=20480 retry_branches=1056 mutants=3 MODEL_ONLY")' "$RUNNER_TEMP/queue-history.json"
+          test "$(git hash-object models/queue-lease-version-fence-v1.smt2)" = 49c336bc3a988ad884311361dd1df984e1075ad1
+          test "$(git hash-object models/queue-lease-version-fence-v1.py)" = 1f3dbfa6aa0377e78e66899960a8d263ce8bf9ff
+          z3 -smt2 models/queue-lease-version-fence-v1.smt2 > "$RUNNER_TEMP/fence-verdicts"
+          { for i in $(seq 1 12); do echo unsat; done; for i in $(seq 1 7); do echo sat; done; } > "$RUNNER_TEMP/fence-expected"
+          diff -u "$RUNNER_TEMP/fence-expected" "$RUNNER_TEMP/fence-verdicts"
+          python3 models/queue-lease-version-fence-v1.py > "$RUNNER_TEMP/fence-census"
+          grep -Fx "{'transitions': 114688, 'publish': 392, 'recycle': 24576, 'denied': 89720} {'ignore-quiescence': 24576, 'wrap-generation': 4096, 'ignore-generation': 2744, 'ignore-version': 2744, 'wrap-version': 56}" "$RUNNER_TEMP/fence-census"
+          echo 'QUEUE_LEASE_VERSION_FENCE_PASS unsat=12 sat=7 transitions=114688 mutants=5 MODEL_ONLY'
