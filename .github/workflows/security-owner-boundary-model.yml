@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/security_owner_boundary_v1.mjs'
       - 'models/security_geometry_*.smt2'
+      - 'models/security_induction.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -13,7 +14,7 @@ permissions:
 jobs:
   bounded-model:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -43,3 +44,11 @@ jobs:
             printf '%s\n' "$actual"
             test "$actual" = "$expected"
           done
+      - name: Require unbounded integer lease and layout lemmas
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'freshness-step\nunsat\ncounter-bounded-step\nunsat\nrelease-fences-stale-token\nunsat\nexhaustion-rejects-issue\nunsat\nchecked-product-safe\nunsat\nchecked-product-complete\nunsat\npadding-in-range\nunsat\npadding-aligns-relative-remainder\nunsat\npadding-overflow-guard\nunsat\ntoken-reuse-mutant\nsat\nunchecked-product-mutant\nsat\npadding-overflow-mutant\nsat\nnonvacuous-valid-control\nsat'
+          actual="$(timeout 150 z3 -smt2 models/security_induction.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
