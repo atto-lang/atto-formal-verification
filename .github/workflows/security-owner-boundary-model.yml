@@ -21,6 +21,7 @@ on:
       - 'models/security_durable_receipt.smt2'
       - 'models/security_restart_fencing.smt2'
       - 'models/security_scope_signal.smt2'
+      - 'models/security_net_turn_gate.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -185,5 +186,13 @@ jobs:
           set -euo pipefail
           expected=$'signal-monotone\nunsat\nsignal-is-idempotent\nunsat\nstale-signal-isolates-replacement\nunsat\nsame-scope-signal-denies-later-admission\nunsat\nfresh-scope-preserves-prior-flags\nunsat\nfresh-scope-not-cancelled\nunsat\nadmission-before-signal-control\nsat\nstale-handle-replacement-control\nsat\nshared-flag-reuse-mutant-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_scope_signal.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact .NET turn-gate transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'stale-object-signal-denied\nunsat\nwrong-metadata-signal-denied\nunsat\nsignal-does-not-transfer-carrier-authority\nunsat\ncancelled-turn-denies-new-loan\nunsat\ncancel-preserves-loan-count\nunsat\nadmission-preserves-quota\nunsat\nreclaim-requires-no-turn-or-pins\nunsat\ncross-carrier-signal-control\nsat\nlive-loan-survives-signal-control\nsat\nquiescent-reclaim-control\nsat\nmetadata-only-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_net_turn_gate.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
