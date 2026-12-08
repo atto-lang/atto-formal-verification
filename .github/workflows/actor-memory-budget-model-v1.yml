@@ -4,6 +4,8 @@ on:
     paths:
       - 'models/actor-memory-budget-conservation-v1.mjs'
       - 'models/hierarchical-memory-generation-v1.mjs'
+      - 'models/checked-memory-budget-v1.c'
+      - 'models/checked-memory-budget-v1.smt2'
       - '.github/workflows/actor-memory-budget-model-v1.yml'
 permissions:
   contents: read
@@ -37,3 +39,21 @@ jobs:
           assert.ok([...a.mutations,...b.mutations].every(x=>typeof x.bad==='string'&&x.bad.length>0));
           console.log('MODEL_ONLY: exact census and negative controls passed');
           JS
+      - name: Native arithmetic reference (HOST_ONLY)
+        run: |
+          set -eu
+          gcc -std=c11 -Wall -Wextra -Werror -O0 models/checked-memory-budget-v1.c -o /tmp/budget0
+          /tmp/budget0 | grep -Fx 'PASS cases=269434 churn=1000000'
+          gcc -std=c11 -Wall -Wextra -Werror -O3 models/checked-memory-budget-v1.c -o /tmp/budget3
+          /tmp/budget3 | grep -Fx 'PASS cases=269434 churn=1000000'
+          clang -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined models/checked-memory-budget-v1.c -o /tmp/budgetsan
+          /tmp/budgetsan | grep -Fx 'PASS cases=269434 churn=1000000'
+      - name: Execute unsigned bit-vector proof (MODEL_ONLY)
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 models/checked-memory-budget-v1.smt2 > /tmp/budget-proof.txt
+          printf 'unsat\nunsat\nunsat\nsat\nsat\n' > /tmp/budget-expected.txt
+          diff -u /tmp/budget-expected.txt /tmp/budget-proof.txt
