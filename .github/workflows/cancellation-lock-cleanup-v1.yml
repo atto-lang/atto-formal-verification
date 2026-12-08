@@ -6,6 +6,7 @@ on:
       - 'models/lifecycle-retirement-v1.smt2'
       - 'models/retirement-interleaving-v1.smt2'
       - 'models/retirement-worker-history-v1.mjs'
+      - 'models/retirement-packed-refinement-v1.smt2'
       - 'models/multi-lock-cancel-unwind-v1.mjs'
       - 'docs/proposals/cancellation-lock-cleanup-v1.md'
       - '.github/workflows/cancellation-lock-cleanup-v1.yml'
@@ -83,3 +84,14 @@ jobs:
           node --version
           timeout 120s node "$src"
           test -z "$(git status --porcelain)"
+      - name: Verify abstract packed-word CAS refinement
+        run: |
+          set -euo pipefail
+          src=models/retirement-packed-refinement-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = be8244644b79f058729edf79e4ec59275c57a298
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/packed.out" 2> "$RUNNER_TEMP/packed.err"
+          test ! -s "$RUNNER_TEMP/packed.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/packed.out"
+          cat "$RUNNER_TEMP/packed.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY obligations=5 defect_controls=4 nonvacuity=1'
