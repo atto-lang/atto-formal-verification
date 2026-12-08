@@ -35,3 +35,14 @@ jobs:
           cat "$RUNNER_TEMP/refinement.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY: obligations=6 mutation_witnesses=3 positive_controls=1'
+      - name: Check independent signed refinement guard equivalence
+        run: |
+          set -euo pipefail
+          src=models/refinement-admission-v2.smt2
+          test "$(git hash-object --no-filters "$src")" = fb048ad459579647d6cf4f754d0777ea9b890fca
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/admission.out" 2> "$RUNNER_TEMP/admission.err"
+          test ! -s "$RUNNER_TEMP/admission.err"
+          printf '%s\n' unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/admission.out"
+          cat "$RUNNER_TEMP/admission.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY: obligations=2 mutation_witnesses=3 positive_controls=2'
