@@ -6,6 +6,8 @@ on:
       - 'models/hierarchical-memory-generation-v1.mjs'
       - 'models/allocation-receipt-lifecycle-v1.mjs'
       - 'models/temporal-payload-budget-v1.mjs'
+      - 'models/temporal-cached-charge-v1.mjs'
+      - 'models/temporal-cached-charge-v1.smt2'
       - 'models/checked-memory-budget-v1.c'
       - 'models/heap-reservation-v1.c'
       - 'models/heap-reservation-v1.smt2'
@@ -92,3 +94,18 @@ jobs:
         run: |
           set -euo pipefail
           node models/temporal-payload-budget-v1.mjs | grep -Fx '{"total":840,"accepted":280,"denied":560,"retiring":420,"mutants":{"omitRetiring":140,"earlyDebit":140,"loseOrphan":140}}'
+      - name: Verify cached payload conservation (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/temporal-cached-charge-v1.mjs > /tmp/cached-charge.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('/tmp/cached-charge.json','utf8'));
+          assert.deepEqual(r.baseline,{states:421,edges:16840,ok:2479,denied:14361});
+          assert.equal(r.mutations.length,3);
+          assert.ok(r.mutations.every(x=>x.bad==='ledger mismatch'));
+          JS
+          z3 models/temporal-cached-charge-v1.smt2 > /tmp/cached-proof.txt
+          printf 'unsat\nunsat\nunsat\nsat\nsat\nsat\n' > /tmp/cached-expected.txt
+          diff -u /tmp/cached-expected.txt /tmp/cached-proof.txt
