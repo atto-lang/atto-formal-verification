@@ -32,6 +32,7 @@ on:
       - models/auth_replay_attestation_v1.smt2
       - models/auth_incremental_replay_v1.smt2
       - models/auth_durable_publication_v1.smt2
+      - models/auth_business_outbox_fence_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
   pull_request:
@@ -63,6 +64,7 @@ on:
       - models/auth_replay_attestation_v1.smt2
       - models/auth_incremental_replay_v1.smt2
       - models/auth_durable_publication_v1.smt2
+      - models/auth_business_outbox_fence_v1.smt2
       - docs/proposals/sparse-auth-invalidation-v1.md
       - .github/workflows/sparse-auth-invalidation-smt.yml
 
@@ -275,3 +277,10 @@ jobs:
           cat /tmp/durable-ack-results
           printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat > /tmp/durable-ack-expected
           diff -u /tmp/durable-ack-expected /tmp/durable-ack-results
+      - name: Check atomic business outbox publication and allocator fence
+        run: |
+          set -euo pipefail
+          expected=$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat')
+          actual=$(z3 models/auth_business_outbox_fence_v1.smt2)
+          test "$actual" = "$expected"
+          printf '%s\n' "$actual"
