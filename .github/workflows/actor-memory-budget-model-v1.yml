@@ -5,6 +5,7 @@ on:
       - 'models/actor-memory-budget-conservation-v1.mjs'
       - 'models/hierarchical-memory-generation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
+      - 'models/heap-reservation-v1.c'
       - 'models/checked-memory-budget-v1.smt2'
       - '.github/workflows/actor-memory-budget-model-v1.yml'
 permissions:
@@ -57,3 +58,12 @@ jobs:
           z3 models/checked-memory-budget-v1.smt2 > /tmp/budget-proof.txt
           printf 'unsat\nunsat\nunsat\nsat\nsat\n' > /tmp/budget-expected.txt
           diff -u /tmp/budget-expected.txt /tmp/budget-proof.txt
+      - name: Real heap reservation and failure rollback (HOST_ONLY)
+        run: |
+          set -eu
+          for opt in 0 3; do
+            gcc -std=c11 -Wall -Wextra -Werror -O"$opt" -pthread models/heap-reservation-v1.c -o /tmp/heap
+            /tmp/heap
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -g -pthread -fsanitize=address,undefined models/heap-reservation-v1.c -o /tmp/heap-san
+          ASAN_OPTIONS=detect_leaks=1 /tmp/heap-san
