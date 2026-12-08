@@ -1,0 +1,35 @@
+name: Supervisor topology admission (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/topology-admission-v1.mjs'
+      - '.github/workflows/topology-admission-v1.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify revision and finite topology model
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          test "$HEAD_ID" = "$REPO_ID"
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          src=models/topology-admission-v1.mjs
+          test "$(git rev-parse HEAD:$src)" = "$(git hash-object --no-filters "$src")"
+          node --version
+          timeout 60s node "$src" > "$RUNNER_TEMP/topology-receipt.json"
+          cat "$RUNNER_TEMP/topology-receipt.json"
+          printf '%s\n' '{"scope":"MODEL_ONLY","nodes":5,"assignments":1296,"validTrees":212,"attempts":21200,"admitted":392,"rejected":20808,"defects":[944,3384,188,392,392]}' | diff -u - "$RUNNER_TEMP/topology-receipt.json"
+          test -z "$(git status --porcelain --untracked-files=all)"
