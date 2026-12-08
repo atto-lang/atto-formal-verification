@@ -3,10 +3,12 @@ on:
   push:
     paths:
       - 'models/signer-key-generation-lock-v1.mjs'
+      - 'models/sqlite-authority-v3/**'
       - '.github/workflows/signer-key-generation-lock-v1.yml'
   pull_request:
     paths:
       - 'models/signer-key-generation-lock-v1.mjs'
+      - 'models/sqlite-authority-v3/**'
       - '.github/workflows/signer-key-generation-lock-v1.yml'
 permissions:
   contents: read
@@ -26,3 +28,4 @@ jobs:
           set -eu
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           node models/signer-key-generation-lock-v1.mjs
+          python3 models/sqlite-authority-v3/test_rotation.py
