@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/security_owner_boundary_v1.mjs'
+      - 'models/security_geometry_*.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -27,3 +28,18 @@ jobs:
           git rev-parse 'HEAD^{tree}'
           node --version
           node models/security_owner_boundary_v1.mjs
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Require exact ordered UNSAT and SAT controls at both widths
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'allocation-equivalence\nunsat\naccess-equivalence\nunsat\nstart-no-wrap\nunsat\nrelative-last-in-bounds\nunsat\nbounded-relative-address-no-wrap\nunsat\naligned-mask-equivalence\nunsat\nvalid-last-byte\nsat\nwrapped-access-mutant\nsat\nzero-width-mutant\nsat'
+          for bits in 32 64; do
+            actual="$(timeout 120 z3 -smt2 "models/security_geometry_${bits}.smt2")"
+            printf '%s\n' "$actual"
+            test "$actual" = "$expected"
+          done
