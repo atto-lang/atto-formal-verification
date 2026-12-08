@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/queue-lease-u64-v1.smt2'
+      - 'models/queue-lease-isolation-v1.smt2'
       - '.github/workflows/queue-lease-u64-v1.yml'
   workflow_dispatch:
 permissions:
@@ -31,3 +32,8 @@ jobs:
           { for i in $(seq 1 12); do echo unsat; done; for i in $(seq 1 9); do echo sat; done; } > "$RUNNER_TEMP/expected"
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/verdicts"
           echo 'QUEUE_LEASE_MODEL_PASS unsat=12 sat=9 MODEL_ONLY'
+          test "$(git hash-object models/queue-lease-isolation-v1.smt2)" = 84fff8e9115b566ddb3bd6df13678f257d54e545
+          z3 -smt2 models/queue-lease-isolation-v1.smt2 > "$RUNNER_TEMP/isolation-verdicts"
+          { for i in $(seq 1 10); do echo unsat; done; for i in $(seq 1 5); do echo sat; done; } > "$RUNNER_TEMP/isolation-expected"
+          diff -u "$RUNNER_TEMP/isolation-expected" "$RUNNER_TEMP/isolation-verdicts"
+          echo 'QUEUE_LEASE_ISOLATION_PASS unsat=10 sat=5 MODEL_ONLY'
