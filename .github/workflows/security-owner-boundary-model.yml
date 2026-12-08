@@ -23,6 +23,7 @@ on:
       - 'models/security_scope_signal.smt2'
       - 'models/security_net_turn_gate.smt2'
       - 'models/security_scope_exit.smt2'
+      - 'models/security_forge_turn_gate.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -203,5 +204,13 @@ jobs:
           set -euo pipefail
           expected=$'cancel-monotonic\nunsat\nexit-terminal-under-signal\nunsat\nboth-race-orders-exit\nunsat\nduplicate-signal-denied\nunsat\nno-admission-after-signal-or-exit\nunsat\nstale-signal-cannot-modify-distinct-state\nunsat\ncancel-before-exit-control\nsat\nexit-before-cancel-control\nsat\nunconditional-store-mutant-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_scope_exit.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact Forge turn-gate transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'cancelled-scope-cannot-admit\nunsat\ncancellation-preserves-cleanup-authority\nunsat\nsignal-denies-later-admission\nunsat\nforeign-carrier-cannot-cleanup-or-admit\nunsat\nstop-denies-access-even-if-not-cancelled\nunsat\nadmission-and-cleanup-preserve-count-bounds\nunsat\nstop-cannot-refund-active-turn\nunsat\ncancelled-cleanup-control\nsat\noff-carrier-signal-control\nsat\nstop-quiescent-refund-control\nsat\nforced-cleanup-revocation-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_forge_turn_gate.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
