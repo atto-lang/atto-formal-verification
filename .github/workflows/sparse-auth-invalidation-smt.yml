@@ -6,6 +6,7 @@ on:
       - formal/sparse-auth-invalidation-v1
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
       - models/fenced-outbox-v1.smt2
@@ -31,6 +32,7 @@ on:
   pull_request:
     paths:
       - models/sparse_auth_invalidation_v1.py
+      - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
       - models/fenced-outbox-v1.smt2
@@ -221,3 +223,10 @@ jobs:
           actual=$(z3 models/auth_replay_attestation_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute freshness-sensitive delivery obligations
+        run: |
+          set -euo pipefail
+          z3 models/fresh-delivery-v1.smt2 > /tmp/fresh-delivery-results
+          cat /tmp/fresh-delivery-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat sat > /tmp/fresh-delivery-expected
+          diff -u /tmp/fresh-delivery-expected /tmp/fresh-delivery-results
