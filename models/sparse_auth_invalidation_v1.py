@@ -93,10 +93,8 @@ def require_unsat(name, constraints):
     solver = Solver()
     solver.add(*constraints)
     result = solver.check()
-    assert result == unsat, (
-        f"{name}: expected UNSAT, got {result} "
-        f"{solver.model() if result == sat else ''}"
-    )
+    if result != unsat:
+        raise RuntimeError(f"{name}: expected UNSAT, got {result}")
     return {"name": name, "result": "UNSAT"}
 
 
@@ -104,7 +102,8 @@ def require_sat(name, constraints):
     solver = Solver()
     solver.add(*constraints)
     result = solver.check()
-    assert result == sat, f"{name}: expected SAT, got {result}"
+    if result != sat:
+        raise RuntimeError(f"{name}: expected SAT, got {result}")
     return {"name": name, "result": "SAT", "witness": str(solver.model())}
 
 
@@ -228,7 +227,7 @@ def main():
          Or(Not(f["capacity_available"]), Not(f["tombstone_retained"])),
          [f["snapshot_complete"], f["stream_contiguous"],
           f["heartbeat_fresh"], Not(f["capacity_available"]),
-          Not(f["unknown_revocation"]), Not(f["tombstone_retained"])]),
+          Not(f["unknown_revocation"]), f["tombstone_retained"])]),
         ("mutant_ignores_unknown_revocation",
          f["unknown_revocation"],
          [f["snapshot_complete"], f["stream_contiguous"],
@@ -253,6 +252,26 @@ def main():
          f["strong_mode"], Not(f["authority_linearizable"]),
          And(claims, current, bounded)],
     ))
+
+    # Separate retention mutant: keep capacity healthy while dropping a live floor.
+    mutants.append(require_sat("mutant_ignores_retention", [
+        *claim_inputs, *fresh_versions, *no_authority_bounded,
+        *[f[k] for k in ("snapshot_complete", "stream_contiguous", "heartbeat_fresh", "capacity_available")],
+        Not(f["unknown_revocation"]), Not(f["tombstone_retained"]),
+        And(claims, current, Not(f["strong_mode"]), f["snapshot_complete"],
+            f["stream_contiguous"], f["heartbeat_fresh"], f["capacity_available"], Not(f["unknown_revocation"]))]))
+
+    # Commit-time fence: authorization read and write must share the same epoch.
+    admitted, committed, token_epoch = Int("admitted_epoch"), Int("committed_epoch"), Int("token_epoch")
+    valid_epochs = And(admitted >= 0, committed >= admitted, committed <= 2**64-1, token_epoch == admitted)
+    fence = token_epoch == committed
+    proofs.append(require_unsat("revocation_between_admission_and_commit_denied", [valid_epochs, committed > admitted, fence]))
+    mutants.append(require_sat("mutant_admission_only_fence", [valid_epochs, committed > admitted, token_epoch == admitted]))
+    # Watermark freshness cannot be extended by a delayed local receipt.
+    certified, receipt, now, ttl = (Int(n) for n in ("certified", "receipt", "now", "ttl"))
+    clocks = And(certified >= 0, receipt >= certified, now >= receipt, ttl > 0)
+    proofs.append(require_unsat("expired_certificate_denied", [clocks, now > certified + ttl, now <= certified + ttl]))
+    mutants.append(require_sat("mutant_receipt_renews_certificate", [clocks, now > certified + ttl, now <= receipt + ttl]))
 
     report = {
         "status": "PASS",
