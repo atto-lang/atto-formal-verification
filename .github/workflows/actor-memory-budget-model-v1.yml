@@ -213,3 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           node models/resource-future-use-fixed-point-v1.mjs | grep -Fx '{"cases":12288,"cycleGraphs":448,"negative_controls":2}'
+      - name: Verify generator use-def worklist (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-use-def-worklist-v1.mjs | grep -Fx '{"cases":32768,"controls":98304,"unreachable_cases":16384}'
