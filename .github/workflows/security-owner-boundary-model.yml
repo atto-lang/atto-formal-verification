@@ -28,6 +28,7 @@ on:
       - 'models/security_queue_recovery.smt2'
       - 'models/security_structured_cancellation.smt2'
       - 'models/security_task_ledger_fence.smt2'
+      - 'models/security_cancel_fixed_scratch.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -248,5 +249,13 @@ jobs:
           set -euo pipefail
           expected=$'foreign-ledger-denied\nunsat\nwrong-numeric-fields-denied\nunsat\nwrong-stage-denied\nunsat\nissuer-increases\nunsat\nissuer-exhaustion-terminal\nunsat\nordered-pass-induction-step\nunsat\nroot-is-marked\nunsat\nunrelated-root-not-marked\nunsat\nnumeric-alias-mutant-control\nsat\nvalid-receipt-control\nsat\nmissing-parent-mark-mutant-control\nsat\nunrelated-root-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_task_ledger_fence.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact fixed cancellation scratch transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'append-index-in-bounds\nunsat\nprefix-count-preserved\nunsat\nappend-preserves-existing-prefix\nunsat\nappend-publishes-exact-child\nunsat\nnew-id-preserves-strict-order\nunsat\nlast-slot-control\nsat\nskipped-child-control\nsat\nunchecked-extra-append-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_cancel_fixed_scratch.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
