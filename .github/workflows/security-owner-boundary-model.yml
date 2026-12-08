@@ -20,6 +20,7 @@ on:
       - 'models/security_atomic_receipt.smt2'
       - 'models/security_durable_receipt.smt2'
       - 'models/security_restart_fencing.smt2'
+      - 'models/security_scope_signal.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -176,5 +177,13 @@ jobs:
           set -euo pipefail
           expected=$'restart-denial-is-atomic\nunsat\nunconfirmed-quiescence-denied\nunsat\nsuccessful-restart-strictly-advances-epoch\nunsat\nold-authority-rejected-after-restart\nunsat\nepoch-exhaustion-terminal\nunsat\ncommitted-restart-archives-receipt-and-clears-pins\nunsat\nvalid-restart-control\nsat\nprecommit-abort-control\nsat\nstale-epoch-control\nsat\nunchecked-reset-mutant-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_restart_fencing.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact scope signal transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'signal-monotone\nunsat\nsignal-is-idempotent\nunsat\nstale-signal-isolates-replacement\nunsat\nsame-scope-signal-denies-later-admission\nunsat\nfresh-scope-preserves-prior-flags\nunsat\nfresh-scope-not-cancelled\nunsat\nadmission-before-signal-control\nsat\nstale-handle-replacement-control\nsat\nshared-flag-reuse-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_scope_signal.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
