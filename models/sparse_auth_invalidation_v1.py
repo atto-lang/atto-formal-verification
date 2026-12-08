@@ -273,6 +273,41 @@ def main():
     proofs.append(require_unsat("expired_certificate_denied", [clocks, now > certified + ttl, now <= certified + ttl]))
     mutants.append(require_sat("mutant_receipt_renews_certificate", [clocks, now > certified + ttl, now <= receipt + ttl]))
 
+    # Commit authority must fence every scope, not just a user's epoch.
+    scope_names = ("user", "session", "tenant", "policy")
+    before = {k: Int("fence_before_" + k) for k in scope_names}
+    after = {k: Int("fence_after_" + k) for k in scope_names}
+    jwt = {k: Int("fence_jwt_" + k) for k in scope_names}
+    domain = [And(before[k] >= 0, after[k] >= before[k],
+                  after[k] <= 2**64-1, jwt[k] == before[k])
+              for k in scope_names]
+    all_fences = [jwt[k] == after[k] for k in scope_names]
+    for k in scope_names:
+        race = after[k] > before[k]
+        proofs.append(require_unsat("commit_fence_" + k,
+                                    [*domain, race, *all_fences]))
+        mutants.append(require_sat("mutant_omits_commit_fence_" + k,
+                                   [*domain, race, *[jwt[i] == after[i]
+                                                    for i in scope_names if i != k]]))
+    # A certificate for a committed watermark cannot cover a local prefix.
+    local_cursor, cert_cursor, committed_cursor = (
+        Int("local_cursor"), Int("cert_cursor"), Int("committed_cursor"))
+    missing = [local_cursor >= 0, local_cursor < committed_cursor,
+               cert_cursor == committed_cursor]
+    proofs.append(require_unsat("missing_committed_watermark_denied",
+                                [*missing, local_cursor == cert_cursor]))
+    mutants.append(require_sat("mutant_ignores_committed_watermark", missing))
+    # Exact expiry boundary is exclusive, and receipt does not renew it.
+    issued_at, received_at, evaluated_at, cert_ttl = (
+        Int("issued_at"), Int("received_at"), Int("evaluated_at"), Int("cert_ttl"))
+    expired = [issued_at >= 0, received_at >= issued_at,
+               evaluated_at >= received_at, cert_ttl > 0,
+               evaluated_at >= issued_at + cert_ttl]
+    proofs.append(require_unsat("exclusive_certificate_expiry",
+                                [*expired, evaluated_at < issued_at + cert_ttl]))
+    mutants.append(require_sat("mutant_renews_expiry_on_receipt",
+                               [*expired, evaluated_at < received_at + cert_ttl]))
+
     report = {
         "status": "PASS",
         "proof_obligations_unsat": len(proofs),
