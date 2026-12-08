@@ -8,6 +8,7 @@ on:
       - 'models/temporal-payload-budget-v1.mjs'
       - 'models/temporal-cached-charge-v1.mjs'
       - 'models/temporal-cached-charge-v1.smt2'
+      - 'models/hierarchical-payload-v2.smt2'
       - 'models/checked-memory-budget-v1.c'
       - 'models/heap-reservation-v1.c'
       - 'models/heap-reservation-v1.smt2'
@@ -109,3 +110,9 @@ jobs:
           z3 models/temporal-cached-charge-v1.smt2 > /tmp/cached-proof.txt
           printf 'unsat\nunsat\nunsat\nsat\nsat\nsat\n' > /tmp/cached-expected.txt
           diff -u /tmp/cached-expected.txt /tmp/cached-proof.txt
+      - name: Verify hierarchical actor supervisor process bounds (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          z3 models/hierarchical-payload-v2.smt2 > /tmp/hierarchy-proof.txt
+          printf 'unsat\nunsat\nsat\nsat\nsat\nsat\n' > /tmp/hierarchy-expected.txt
+          diff -u /tmp/hierarchy-expected.txt /tmp/hierarchy-proof.txt
