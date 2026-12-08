@@ -13,6 +13,7 @@ on:
       - 'models/mailbox-escrow-generation-v1.mjs'
       - 'models/mailbox-escrow-phase-authority-v2.mjs'
       - 'models/escrow-restart-authority-v1.mjs'
+      - 'models/physical-receipt-binding-v1.mjs'
       - 'models/mailbox-receipt-phase-v2.mjs'
       - 'models/hierarchical-split-reservation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
@@ -187,4 +188,16 @@ jobs:
           assert.deepEqual(r.baseline,{"states":88,"edges":101816,"accepted":276,"denied":101540,"restart":4});
           assert.equal(r.mutations.length,5);
           assert.ok(r.mutations.every(x=>x.bad==='receipt mismatch'));
+          JS
+      - name: Verify physical receipt binding abstraction (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/physical-receipt-binding-v1.mjs > /tmp/physical-binding.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('/tmp/physical-binding.json','utf8'));
+          assert.deepEqual(r.baseline,{"states":20,"edges":220,"accepted":20,"denied":200,"quarantines":10});
+          assert.equal(r.mutations.length,3);
+          assert.ok(r.mutations.every(x=>typeof x.bad==='string'));
           JS
