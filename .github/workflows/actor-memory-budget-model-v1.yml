@@ -5,6 +5,7 @@ on:
       - 'models/actor-memory-budget-conservation-v1.mjs'
       - 'models/hierarchical-memory-generation-v1.mjs'
       - 'models/allocation-receipt-lifecycle-v1.mjs'
+      - 'models/temporal-payload-budget-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
       - 'models/heap-reservation-v1.c'
       - 'models/heap-reservation-v1.smt2'
@@ -25,7 +26,7 @@ jobs:
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -eu
+          set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           test -z "$(git status --porcelain)"
           node models/actor-memory-budget-conservation-v1.mjs > /tmp/accounting.json
@@ -44,7 +45,7 @@ jobs:
           JS
       - name: Native arithmetic reference (HOST_ONLY)
         run: |
-          set -eu
+          set -euo pipefail
           gcc -std=c11 -Wall -Wextra -Werror -O0 models/checked-memory-budget-v1.c -o /tmp/budget0
           /tmp/budget0 | grep -Fx 'PASS cases=269434 churn=1000000'
           gcc -std=c11 -Wall -Wextra -Werror -O3 models/checked-memory-budget-v1.c -o /tmp/budget3
@@ -53,7 +54,7 @@ jobs:
           /tmp/budgetsan | grep -Fx 'PASS cases=269434 churn=1000000'
       - name: Execute unsigned bit-vector proof (MODEL_ONLY)
         run: |
-          set -eu
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y z3
           z3 --version
@@ -62,7 +63,7 @@ jobs:
           diff -u /tmp/budget-expected.txt /tmp/budget-proof.txt
       - name: Real heap reservation and failure rollback (HOST_ONLY)
         run: |
-          set -eu
+          set -euo pipefail
           for opt in 0 3; do
             gcc -std=c11 -Wall -Wextra -Werror -O"$opt" -pthread models/heap-reservation-v1.c -o /tmp/heap
             /tmp/heap
@@ -71,13 +72,13 @@ jobs:
           ASAN_OPTIONS=detect_leaks=1 /tmp/heap-san
       - name: Verify heap reservation lifecycle invariant (MODEL_ONLY)
         run: |
-          set -eu
+          set -euo pipefail
           z3 models/heap-reservation-v1.smt2 > /tmp/heap-proof.txt
           printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > /tmp/heap-expected.txt
           diff -u /tmp/heap-expected.txt /tmp/heap-proof.txt
       - name: Execute allocation receipt lifecycle model (MODEL_ONLY)
         run: |
-          set -eu
+          set -euo pipefail
           node models/allocation-receipt-lifecycle-v1.mjs > /tmp/receipt.json
           node --input-type=module <<'JS'
           import fs from 'node:fs';
@@ -87,3 +88,7 @@ jobs:
           assert.equal(r.mutations.length,5);
           assert.ok(r.mutations.every(x=>typeof x.bad==='string'&&x.bad.length>0));
           JS
+      - name: Check temporal payload budget arithmetic (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/temporal-payload-budget-v1.mjs | grep -Fx '{"total":840,"accepted":280,"denied":560,"retiring":420,"mutants":{"omitRetiring":140,"earlyDebit":140,"loseOrphan":140}}'
