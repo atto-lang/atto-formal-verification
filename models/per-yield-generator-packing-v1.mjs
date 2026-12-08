@@ -17,8 +17,11 @@ function suite(){
   const expected=B.map(i=>baseline[i]);
   if(frame.slice(0,B.length).join(",")!==expected.join(",")||frame.slice(B.length).some(Boolean))throw Error("snapshot mismatch");
   if(previous.slice(B.length).some(Boolean)){staleTail++;caught.add("omit_tail_scrub");}
-  if(A.some((i,k)=>original[i]!==original[A[A.length-1-k]]))caught.add("reverse_restore_mapping");
-  if((b&d)&&B.some(i=>(d&(1<<i))&&baseline[i]!==original[i]))caught.add("ignore_redefinition");
+  const reversed=Array(4).fill(0),withoutDefs=Array(4).fill(0);
+  for(let k=0;k<A.length;k++){reversed[A[k]]=previous[A.length-1-k];withoutDefs[A[k]]=previous[k];}
+  for(let i=0;i<4;i++)if(d&(1<<i))reversed[i]=baseline[i];
+  if(B.map(i=>reversed[i]).join(",")!==expected.join(","))caught.add("reverse_restore_mapping");
+  if(B.map(i=>withoutDefs[i]).join(",")!==expected.join(","))caught.add("ignore_redefinition");
  }
  if(caught.size!==3||!invalid)throw Error("missing counterexample");
  return {cases,valid,invalid,staleTail,negative_controls:[...caught].sort()};
