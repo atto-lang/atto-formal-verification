@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'models/nonstop-fencing-reference-v1.mjs'
+      - 'models/nonstop-committed-authority-v2.mjs'
       - '.github/workflows/nonstop-fencing-reference.yml'
       - 'docs/proposals/nonstop-fault-tolerance-v1.md'
       - 'docs/proposals/nonstop-security-gates-v1.md'
@@ -10,6 +11,7 @@ on:
   pull_request:
     paths:
       - 'models/nonstop-fencing-reference-v1.mjs'
+      - 'models/nonstop-committed-authority-v2.mjs'
       - '.github/workflows/nonstop-fencing-reference.yml'
       - 'docs/proposals/nonstop-fault-tolerance-v1.md'
       - 'docs/proposals/nonstop-security-gates-v1.md'
@@ -25,5 +27,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Run bounded election, quorum, fencing and deduplication oracle
-        run: node models/nonstop-fencing-reference-v1.mjs
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          node models/nonstop-fencing-reference-v1.mjs
