@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/actor-memory-budget-conservation-v1.mjs'
       - 'models/hierarchical-memory-generation-v1.mjs'
+      - 'models/allocation-receipt-lifecycle-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
       - 'models/heap-reservation-v1.c'
       - 'models/heap-reservation-v1.smt2'
@@ -74,3 +75,15 @@ jobs:
           z3 models/heap-reservation-v1.smt2 > /tmp/heap-proof.txt
           printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > /tmp/heap-expected.txt
           diff -u /tmp/heap-expected.txt /tmp/heap-proof.txt
+      - name: Execute allocation receipt lifecycle model (MODEL_ONLY)
+        run: |
+          set -eu
+          node models/allocation-receipt-lifecycle-v1.mjs > /tmp/receipt.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('/tmp/receipt.json','utf8'));
+          assert.deepEqual(r.baseline,{states:306,edges:8262,admitted:1089,denied:7173,stale:3960});
+          assert.equal(r.mutations.length,5);
+          assert.ok(r.mutations.every(x=>typeof x.bad==='string'&&x.bad.length>0));
+          JS
