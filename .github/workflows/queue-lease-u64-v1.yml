@@ -1,0 +1,33 @@
+name: Queue lease finite-width model (not guest parity)
+on:
+  pull_request:
+    paths:
+      - 'models/queue-lease-u64-v1.smt2'
+      - '.github/workflows/queue-lease-u64-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay finite-width solver obligations
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object models/queue-lease-u64-v1.smt2)" = 333ac5b09e87c70c028f60f599a96afb461653ac
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          z3 -smt2 models/queue-lease-u64-v1.smt2 > "$RUNNER_TEMP/verdicts"
+          { for i in $(seq 1 12); do echo unsat; done; for i in $(seq 1 9); do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/verdicts"
+          echo 'QUEUE_LEASE_MODEL_PASS unsat=12 sat=9 MODEL_ONLY'
