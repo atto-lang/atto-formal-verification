@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/topology-admission-v1.mjs'
+      - 'models/topology-rank-induction-v1.smt2'
       - '.github/workflows/topology-admission-v1.yml'
 permissions:
   contents: read
@@ -32,4 +33,17 @@ jobs:
           timeout 60s node "$src" > "$RUNNER_TEMP/topology-receipt.json"
           cat "$RUNNER_TEMP/topology-receipt.json"
           printf '%s\n' '{"scope":"MODEL_ONLY","nodes":5,"assignments":1296,"validTrees":212,"attempts":21200,"admitted":392,"rejected":20808,"defects":[944,3384,188,392,392]}' | diff -u - "$RUNNER_TEMP/topology-receipt.json"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Verify symbolic rank induction and explicit defect witnesses
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3=4.8.12-3.1build1
+          z3 --version
+          src=models/topology-rank-induction-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = 4ff2b86aaf3a6b55d3527d56d1329468bc729b07
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/topology-rank.out" 2> "$RUNNER_TEMP/topology-rank.err"
+          test ! -s "$RUNNER_TEMP/topology-rank.err"
+          cat "$RUNNER_TEMP/topology-rank.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/topology-rank.out"
           test -z "$(git status --porcelain --untracked-files=all)"
