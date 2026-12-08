@@ -6,6 +6,7 @@ on:
       - 'models/security_geometry_*.smt2'
       - 'models/security_induction.smt2'
       - 'models/security_lease_transition.smt2'
+      - 'models/security_identity_linearization.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -59,5 +60,13 @@ jobs:
           set -euo pipefail
           expected=$'issue-preserves-live-range\nunsat\nissue-preserves-prior-records\nunsat\nissue-denial-is-atomic\nunsat\nrelease-preserves-other-records\nunsat\nrelease-denial-is-atomic\nunsat\nrelease-rejects-foreign-authority\nunsat\nrelease-prevents-double-release\nunsat\nreleased-token-cannot-be-reissued\nunsat\nvalid-release-control\nsat\nvalid-issue-control\nsat\nwrong-scope-mutant-control\nsat\nstale-slot-release-mutant-control\nsat'
           actual="$(timeout 150 z3 -smt2 models/security_lease_transition.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require 64-bit identity CAS linearization obligations
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'success-strictly-advances\nunsat\ndenial-preserves-counter\nunsat\ntwo-successes-unique\nunsat\nstale-cas-cannot-succeed\nunsat\nexhaustion-terminal\nunsat\nsuccess-never-issues-zero\nunsat\nlast-valid-issue-control\nsat\ntwo-valid-issues-control\nsat\nunchecked-wrap-mutant\nsat\nunchecked-stale-cas-mutant\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_identity_linearization.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
