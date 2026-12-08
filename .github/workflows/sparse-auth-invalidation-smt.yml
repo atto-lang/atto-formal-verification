@@ -8,6 +8,7 @@ on:
       - models/sparse_auth_invalidation_v1.py
       - models/receipt-reclaim-v1.smt2
       - models/cumulative-ack-v1.smt2
+      - models/durable-ack-v1.smt2
       - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
@@ -38,6 +39,7 @@ on:
       - models/sparse_auth_invalidation_v1.py
       - models/receipt-reclaim-v1.smt2
       - models/cumulative-ack-v1.smt2
+      - models/durable-ack-v1.smt2
       - models/fresh-delivery-v1.smt2
       - models/partitioned-delivery-v1.smt2
       - models/authenticated-outbox-receipt-v1.smt2
@@ -266,3 +268,10 @@ jobs:
           actual=$(z3 models/auth_durable_publication_v1.smt2)
           test "$actual" = "$expected"
           printf '%s\n' "$actual"
+      - name: Execute durable acknowledgement obligations
+        run: |
+          set -euo pipefail
+          z3 models/durable-ack-v1.smt2 > /tmp/durable-ack-results
+          cat /tmp/durable-ack-results
+          printf '%s\n' unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat unsat sat > /tmp/durable-ack-expected
+          diff -u /tmp/durable-ack-expected /tmp/durable-ack-results
