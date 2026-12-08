@@ -5,6 +5,8 @@ on:
       - models/actor-bump-alignment-budget-v1.mjs
       - models/actor-bump-alignment-budget-v1.smt2
       - models/actor-bump-wide-u64-v1.smt2
+      - models/actor-bump-alignment-u64-v2.smt2
+      - models/actor-bump-guard-equivalence-v1.smt2
       - models/actor-bump-u64-reference-v1.c
       - .github/workflows/actor-bump-alignment-budget-v1.yml
 permissions:
@@ -56,3 +58,14 @@ jobs:
           done
           clang -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined models/actor-bump-u64-reference-v1.c -o /tmp/arena-ref-san
           /tmp/arena-ref-san | grep -Fx 'PASS cases=1083521'
+      - name: Verify all unsigned alignments and mathematical guard equivalence
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-alignment-u64-v2.smt2)" = 454f8a6dc1a60a95d0bd5af52251886a456cf929
+          test "$(git hash-object models/actor-bump-guard-equivalence-v1.smt2)" = babcd2bf259bb45f49bcc0375c1025271baba579
+          z3 models/actor-bump-alignment-u64-v2.smt2 > /tmp/align.actual
+          { for i in $(seq 1 64); do echo unsat; done; echo sat; } > /tmp/align.expected
+          diff -u /tmp/align.expected /tmp/align.actual
+          z3 models/actor-bump-guard-equivalence-v1.smt2 > /tmp/guard.actual
+          printf 'unsat\nunsat\nunsat\nsat\n' > /tmp/guard.expected
+          diff -u /tmp/guard.expected /tmp/guard.actual
