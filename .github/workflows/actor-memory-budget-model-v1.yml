@@ -6,6 +6,7 @@ on:
       - 'models/hierarchical-memory-generation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
       - 'models/heap-reservation-v1.c'
+      - 'models/heap-reservation-v1.smt2'
       - 'models/checked-memory-budget-v1.smt2'
       - '.github/workflows/actor-memory-budget-model-v1.yml'
 permissions:
@@ -67,3 +68,9 @@ jobs:
           done
           clang -std=c11 -Wall -Wextra -Werror -O1 -g -pthread -fsanitize=address,undefined models/heap-reservation-v1.c -o /tmp/heap-san
           ASAN_OPTIONS=detect_leaks=1 /tmp/heap-san
+      - name: Verify heap reservation lifecycle invariant (MODEL_ONLY)
+        run: |
+          set -eu
+          z3 models/heap-reservation-v1.smt2 > /tmp/heap-proof.txt
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > /tmp/heap-expected.txt
+          diff -u /tmp/heap-expected.txt /tmp/heap-proof.txt
