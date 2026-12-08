@@ -7,6 +7,7 @@ on:
       - 'models/queue-lease-history-v1.mjs'
       - 'models/queue-lease-version-fence-v1.smt2'
       - 'models/queue-lease-version-fence-v1.py'
+      - 'models/queue-lease-durable-fence-v1.py'
       - '.github/workflows/queue-lease-u64-v1.yml'
   workflow_dispatch:
 permissions:
@@ -52,3 +53,6 @@ jobs:
           python3 models/queue-lease-version-fence-v1.py > "$RUNNER_TEMP/fence-census"
           grep -Fx "{'transitions': 114688, 'publish': 392, 'recycle': 24576, 'denied': 89720} {'ignore-quiescence': 24576, 'wrap-generation': 4096, 'ignore-generation': 2744, 'ignore-version': 2744, 'wrap-version': 56}" "$RUNNER_TEMP/fence-census"
           echo 'QUEUE_LEASE_VERSION_FENCE_PASS unsat=12 sat=7 transitions=114688 mutants=5 MODEL_ONLY'
+          test "$(git hash-object models/queue-lease-durable-fence-v1.py)" = 4ac58970f62860878d3bd49566d3a2af6a70cb0c
+          python3 models/queue-lease-durable-fence-v1.py > "$RUNNER_TEMP/durable-fence"
+          grep -E '^SQLITE_DURABLE_FENCE_PASS crash_cases=12 exhaustion=2 stale_peer=1 sqlite=[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/durable-fence"
