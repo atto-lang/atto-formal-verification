@@ -12,6 +12,7 @@ on:
       - 'models/control-two-child-publication-v1.smt2'
       - 'models/control-registry-observation-v1.smt2'
       - 'models/control-registry-workers-v1.mjs'
+      - 'models/subtree-edge-induction-v1.smt2'
       - 'models/multi-lock-cancel-unwind-v1.mjs'
       - 'docs/proposals/cancellation-lock-cleanup-v1.md'
       - '.github/workflows/cancellation-lock-cleanup-v1.yml'
@@ -153,3 +154,14 @@ jobs:
           timeout 120s node "$src" > "$RUNNER_TEMP/registry-workers.json"
           cat "$RUNNER_TEMP/registry-workers.json"
           test -z "$(git status --porcelain)"
+      - name: Verify topology-independent abstract subtree edge invariants
+        run: |
+          set -euo pipefail
+          src=models/subtree-edge-induction-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = b8b946a662b0c97462a84e6c122280ae97b1d637
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/subtree-edge.out" 2> "$RUNNER_TEMP/subtree-edge.err"
+          test ! -s "$RUNNER_TEMP/subtree-edge.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/subtree-edge.out"
+          cat "$RUNNER_TEMP/subtree-edge.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY obligations=6 defect_controls=5 nonvacuity=3'
