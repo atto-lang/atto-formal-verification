@@ -10,6 +10,7 @@ on:
       - 'models/security_retirement_atomicity.smt2'
       - 'models/security_retirement_inventory.smt2'
       - 'models/security_cancellation.smt2'
+      - 'models/security_cancellation_model.py'
       - 'models/security_cancellation_linearization.smt2'
       - 'models/security_wasm_identity_boundary.smt2'
       - 'models/security_crash_atomicity.smt2'
@@ -151,3 +152,15 @@ jobs:
           actual="$(timeout 120 z3 -smt2 models/security_durable_receipt.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
+      - name: Execute bounded cancellation model and mutation controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 models/security_cancellation_model.py | tee "$RUNNER_TEMP/cancellation.jsonl"
+          python3 - "$RUNNER_TEMP/cancellation.jsonl" <<'PY'
+          import json, sys
+          rows = [json.loads(line) for line in open(sys.argv[1])]
+          assert len(rows) == 8
+          assert rows[0]["baseline"] == {"states":1580,"checks":25280,"accepted":6468,"cancel_cleanup_transitions":1648,"retirement_transitions":4,"violations":0}
+          assert {row["mutant"] for row in rows[1:] if row.get("violation")} == {"cancel_drops_pins","exit_with_pins","cancel_allows_acquire","stale_consumes_live","foreign_release","partial_retirement","retire_while_pinned"}
+          PY
