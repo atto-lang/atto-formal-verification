@@ -11,6 +11,7 @@ on:
       - 'models/hierarchical-payload-v2.smt2'
       - 'models/generation-fenced-transfer-v1.smt2'
       - 'models/mailbox-escrow-generation-v1.mjs'
+      - 'models/mailbox-escrow-phase-authority-v2.mjs'
       - 'models/mailbox-receipt-phase-v2.mjs'
       - 'models/hierarchical-split-reservation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
@@ -161,4 +162,16 @@ jobs:
           assert.deepEqual(r.baseline,{states:488,edges:143472,accepted:1680,denied:141792,wrongKind:9984});
           assert.equal(r.mutations.length,3);
           assert.ok(r.mutations.every(x=>x.bad==='receipt authority'));
+          JS
+      - name: Verify phase and issuer authority (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/mailbox-escrow-phase-authority-v2.mjs > /tmp/phase.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('/tmp/phase.json','utf8'));
+          assert.deepEqual(r.baseline,{"states":488,"edges":143472,"accepted":1680,"denied":141792,"wrongKind":59904,"wrongIssuer":44928});
+          assert.equal(r.mutations.length,3);
+          assert.ok(r.mutations.every(x=>x.bad==='receipt mismatch'));
           JS
