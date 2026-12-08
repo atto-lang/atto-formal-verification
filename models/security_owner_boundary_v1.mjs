@@ -65,3 +65,84 @@ function runSecurityModel() {
   return {baseline,mutants};
 }
 console.log(JSON.stringify(runSecurityModel(), null, 2));
+
+// Independent bounded lease-token freshness model.
+function runLeaseFreshnessModel(){
+  const maxToken=3,maxGeneration=2,actions=[];
+  for(let a=0;a<2;a++){
+    actions.push({k:"allocate",a});
+    for(let g=0;g<=maxGeneration;g++){
+      actions.push({k:"free",a,g});
+      for(let scope=0;scope<2;scope++){
+        for(const mode of ["r","w"])actions.push({k:"acquire",a,g,scope,mode});
+        for(let token=1;token<=maxToken;token++)for(const k of ["release","load","store"])actions.push({k,a,g,scope,token});
+      }
+    }
+  }
+  const initial={owner:-1,g:0,issued:0,loans:[]};
+  const key=s=>JSON.stringify(s);
+  const sort=l=>l.sort((a,b)=>a.token-b.token);
+  function step(s,x,mutant){
+    const t={...s,loans:s.loans.slice()};
+    let ok=false;
+    const owner=s.owner===x.a&&s.g===x.g;
+    if(x.k==="allocate"&&s.owner===-1&&s.g<maxGeneration){t.owner=x.a;t.g++;ok=true;}
+    if(x.k==="free"&&owner&&s.loans.length===0){t.owner=-1;ok=true;}
+    if(x.k==="acquire"&&owner&&s.loans.length<2&&
+       (x.mode==="r"?!s.loans.some(l=>l.mode==="w"):s.loans.length===0)&&
+       (s.issued<maxToken||mutant==="wrap-token")){
+      const token=mutant==="reuse-released"?(s.loans.some(l=>l.token===1)?2:1):s.issued%maxToken+1;
+      t.issued=token;
+      t.loans=sort([...t.loans,{token,a:x.a,g:x.g,scope:x.scope,mode:x.mode}]);ok=true;
+    }
+    if(["release","load","store"].includes(x.k)){
+      const i=s.loans.findIndex(l=>(l.token===x.token||mutant==="ignore-token")&&
+        (l.a===x.a||mutant==="ignore-actor")&&(l.g===x.g||mutant==="ignore-generation")&&
+        (l.scope===x.scope||mutant==="ignore-scope"));
+      if(i>=0&&(x.k!=="store"||s.loans[i].mode==="w"||mutant==="read-store")){
+        ok=true;if(x.k==="release")t.loans.splice(i,1);
+      }
+      if(mutant==="denial-mutates"&&!ok&&x.k==="release"&&t.loans.length)t.loans.pop();
+    }
+    return {t,ok};
+  }
+  function check(s,x,{t,ok}){
+    if(!ok&&key(t)!==key(s))return "denial mutated state";
+    if(t.issued<s.issued||t.issued>maxToken)return "token counter regressed or wrapped";
+    if(t.loans.some(l=>l.a!==t.owner||l.g!==t.g)||new Set(t.loans.map(l=>l.token)).size!==t.loans.length)return "invalid active loans";
+    if(t.loans.some(l=>l.mode==="w")&&t.loans.length!==1)return "writer alias";
+    if(ok&&x.k==="acquire"&&(t.issued!==s.issued+1||s.issued>=maxToken||!t.loans.some(l=>l.token===t.issued)))return "non-fresh token issued";
+    if(ok&&["release","load","store"].includes(x.k)){
+      const l=s.loans.find(l=>l.token===x.token);
+      if(!l||l.a!==x.a||l.g!==x.g||l.scope!==x.scope)return "stale or foreign authority accepted";
+      if(x.k==="store"&&l.mode!=="w")return "read loan write";
+      if(x.k==="release"&&(t.loans.length!==s.loans.length-1||t.loans.some(z=>z.token===x.token)))return "invalid release";
+    }
+    return null;
+  }
+  function explore(mutant){
+    const seen=new Set([key(initial)]),q=[{s:initial,trace:[]}],allow={},deny={};
+    let transitions=0,exhaustion=0,staleWhileLive=0,foreignScope=0;
+    for(let i=0;i<q.length;i++){
+      const {s,trace}=q[i];
+      for(const x of actions){
+        const r=step(s,x,mutant);transitions++;
+        const err=check(s,x,r);
+        if(err)return {error:err,trace:[...trace,x]};
+        const counts=r.ok?allow:deny;counts[x.k]=(counts[x.k]||0)+1;
+        if(!r.ok&&x.k==="acquire"&&s.issued===maxToken&&s.owner===x.a&&s.g===x.g&&s.loans.length===0)exhaustion++;
+        if(!r.ok&&x.k==="release"&&s.owner===x.a&&s.g===x.g&&x.token<s.issued&&s.loans.some(l=>l.scope===x.scope)&&!s.loans.some(l=>l.token===x.token))staleWhileLive++;
+        if(!r.ok&&x.k==="release"&&s.loans.some(l=>l.token===x.token&&l.a===x.a&&l.g===x.g&&l.scope!==x.scope))foreignScope++;
+        const k=key(r.t);if(!seen.has(k)){seen.add(k);q.push({s:r.t,trace:[...trace,x]});}
+      }
+    }
+    return {states:seen.size,transitions,allow,deny,exhaustion,staleWhileLive,foreignScope};
+  }
+  const baseline=explore("");
+  if(baseline.error||!baseline.exhaustion||!baseline.staleWhileLive||!baseline.foreignScope)throw Error(JSON.stringify(baseline));
+  for(const k of ["allocate","free","acquire","release","load","store"])if(!baseline.allow[k]||!baseline.deny[k])throw Error("vacuous "+k);
+  const mutants={};
+  for(const m of ["wrap-token","reuse-released","ignore-token","ignore-actor","ignore-generation","ignore-scope","read-store","denial-mutates"]){const r=explore(m);if(!r.error)throw Error("surviving "+m);mutants[m]=r;}
+  return {baseline,mutants};
+}
+console.log(JSON.stringify(runLeaseFreshnessModel(), null, 2));
