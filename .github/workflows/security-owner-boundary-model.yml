@@ -25,6 +25,8 @@ on:
       - 'models/security_scope_exit.smt2'
       - 'models/security_forge_turn_gate.smt2'
       - 'models/security_queue_fence.smt2'
+      - 'models/security_queue_recovery.smt2'
+      - 'models/security_structured_cancellation.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -221,5 +223,21 @@ jobs:
           set -euo pipefail
           expected=$'foreign-queue-denies-claim-cancel-finish\nunsat\nquiescence-denies-claim\nunsat\nclaimed-ticket-cannot-cancel\nunsat\nfault-retirement-requires-empty-inventory\nunsat\nissuer-strictly-advances\nunsat\nissuer-exhaustion-terminal\nunsat\nnumeric-tuple-alias-control\nsat\nquiesced-exact-finish-control\nsat\nfault-with-obligation-control\nsat\nempty-fault-reclaim-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_queue_fence.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_queue_recovery.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'live-task-cannot-complete\nunsat\nforeign-authority-cannot-remove\nunsat\nclaimed-task-not-cancellable\nunsat\nsealed-queue-cannot-claim\nunsat\ndestroy-denied-with-live-inventory\nunsat\nretirement-accounting-nonnegative\nunsat\ncompletion-and-cancel-mutually-exclusive\nunsat\nphysical-exit-completion-control\nsat\npending-cancel-control\nsat\nunsafe-ticket-only-completion-control\nsat\ndrained-destroy-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_queue_recovery.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact security_structured_cancellation.smt2 transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'descendants-sealed\nunsat\nunrelated-scope-preserved\nunsat\ncancellation-monotonic\nunsat\ncancelled-parent-denies-child\nunsat\nlive-child-blocks-exit\nunsat\nlive-pin-blocks-exit\nunsat\ndenied-exit-preserves-inventory\nunsat\nspawn-before-cancel-control\nsat\nunrelated-live-control\nsat\nquiescent-exit-control\nsat\nmissing-cascade-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_structured_cancellation.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
