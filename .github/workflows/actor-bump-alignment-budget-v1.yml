@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - models/actor-bump-alignment-budget-v1.mjs
+      - models/actor-bump-alignment-budget-v1.smt2
       - .github/workflows/actor-bump-alignment-budget-v1.yml
 permissions:
   contents: read
@@ -27,3 +28,12 @@ jobs:
           test "$(git hash-object models/actor-bump-alignment-budget-v1.mjs)" = f95d92989d96bdf5b496cd2222735971b0a72e59
           node models/actor-bump-alignment-budget-v1.mjs | tee /tmp/arena-model.json
           grep -Fx '{"cases":156816,"accepted":22224,"denied":134592,"witnesses":{"wrap":{"cap":0,"cursor":0,"n":32,"a":1},"deny-write":{"cap":1,"cursor":0,"n":0,"a":0},"omit-padding":{"cap":3,"cursor":1,"n":1,"a":2}}}' /tmp/arena-model.json
+      - name: Check integer bounds proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-alignment-budget-v1.smt2)" = 20c9ea9545c678bf4f1ea891aed30a57523df98b
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 models/actor-bump-alignment-budget-v1.smt2 > /tmp/arena-proof.txt
+          printf 'unsat\nunsat\nsat\n' > /tmp/arena-expected.txt
+          diff -u /tmp/arena-expected.txt /tmp/arena-proof.txt
