@@ -22,6 +22,7 @@ on:
       - 'models/security_restart_fencing.smt2'
       - 'models/security_scope_signal.smt2'
       - 'models/security_net_turn_gate.smt2'
+      - 'models/security_scope_exit.smt2'
       - '.github/workflows/security-owner-boundary-model.yml'
   push:
     branches:
@@ -194,5 +195,13 @@ jobs:
           set -euo pipefail
           expected=$'stale-object-signal-denied\nunsat\nwrong-metadata-signal-denied\nunsat\nsignal-does-not-transfer-carrier-authority\nunsat\ncancelled-turn-denies-new-loan\nunsat\ncancel-preserves-loan-count\nunsat\nadmission-preserves-quota\nunsat\nreclaim-requires-no-turn-or-pins\nunsat\ncross-carrier-signal-control\nsat\nlive-loan-survives-signal-control\nsat\nquiescent-reclaim-control\nsat\nmetadata-only-mutant-control\nsat'
           actual="$(timeout 120 z3 -smt2 models/security_net_turn_gate.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$expected"
+      - name: Require exact scope-exit race transcript
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$'cancel-monotonic\nunsat\nexit-terminal-under-signal\nunsat\nboth-race-orders-exit\nunsat\nduplicate-signal-denied\nunsat\nno-admission-after-signal-or-exit\nunsat\nstale-signal-cannot-modify-distinct-state\nunsat\ncancel-before-exit-control\nsat\nexit-before-cancel-control\nsat\nunconditional-store-mutant-control\nsat'
+          actual="$(timeout 120 z3 -smt2 models/security_scope_exit.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$expected"
