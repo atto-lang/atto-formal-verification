@@ -30,7 +30,7 @@ function verify(){
         else {
           const order=[0,1,2].map(i=>(s.next+i)%3);
           const lane=(mutant==="unfair"?[0,1,2]:order).find(i=>s.q[i]>0);
-          if(lane!==undefined)add("dispatch",t=>{t.q[lane]--;t.active=lane;t.next=(lane+1)%3},{lane});
+          if(lane!==undefined)add("dispatch",t=>{t.q[lane]--;t.active=lane;t.next=mutant==="stuckCursor"?s.next:(lane+1)%3},{lane});
         }
       }
       add("stop",t=>{t.life=2;t.q=[0,0,0];t.reserve=0;t.armed=0;t.startup=0});
@@ -53,6 +53,14 @@ function verify(){
         const distance=(e.lane-s.next+3)%3;
         for(let i=0;i<distance;i++)assert(!s.q[(s.next+i)%3],"round-robin");
         assert(s.q[e.lane]>0,"dispatch requires pending work");
+        // A continuously pending lane that loses this dispatch must move
+        // strictly closer to service. This bounds bypasses in dispatch turns,
+        // not elapsed time; a nonterminating active turn can still stall.
+        for(let lane=0;lane<3;lane++)if(lane!==e.lane&&s.q[lane]>0){
+          const before=(lane-s.next+3)%3,after=(lane-t.next+3)%3;
+          assert(after<before,"pending lane rank decreases");
+        }
+        assert(t.next===(e.lane+1)%3,"cursor advances after dispatch");
       }
     }
     if(e.name==="completion"||e.name==="timer")assert(e.token===s.g,"generation fence");
@@ -81,7 +89,7 @@ function verify(){
     return {states:seen.size,edges,kinds:[...kinds].sort()};
   }
   const baseline=explore();const controls={};
-  for(const m of ["overbook","stale","staleTicket","staleTimer","duplicateTimer","reentrant","unfair"]){
+  for(const m of ["overbook","stale","staleTicket","staleTimer","duplicateTimer","reentrant","unfair","stuckCursor"]){
     let caught;try{explore(m)}catch(e){caught=e.message}
     assert(caught&&caught!=="exploration bound",`mutant survived: ${m}`);
     controls[m]=caught;
