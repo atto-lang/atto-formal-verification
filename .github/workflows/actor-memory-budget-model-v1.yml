@@ -233,3 +233,7 @@ jobs:
         run: |
           set -euo pipefail
           node models/generator-best-fit-backing-v1.mjs | grep -Fx '{"exact":{"states":585,"edges":5026,"accepted":1432,"denied":3594,"larger":0,"retired":482,"fragmented":120,"slack":0},"best":{"states":651,"edges":5516,"accepted":1624,"denied":3892,"larger":43,"retired":577,"fragmented":89,"slack":472}}'
+      - name: Verify tail reclaim and issuance watermark (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-tail-reclaim-v1.mjs | grep -Fx '{"baseline":{"states":720,"edges":5559,"admit":1328,"deny":4231,"trim":335,"reclaimed":678,"realloc":193,"staleChecks":15196},"mutants":[{"m":"reset_generation","bad":"issuance watermark regressed","edges":30},{"m":"trim_live","bad":"live extent changed","edges":8},{"m":"trim_without_drain","bad":"no physical drain evidence","edges":31}]}'
