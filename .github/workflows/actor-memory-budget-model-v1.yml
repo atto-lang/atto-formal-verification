@@ -241,3 +241,7 @@ jobs:
         run: |
           set -euo pipefail
           node models/generator-coalesce-split-v1.mjs | grep -Fx '{"cases":17000,"merges":4301,"splits":3233,"denied":8138,"negative_witnesses":["merge_live","reuse_old_generation","undersized_split"]}'
+      - name: Verify generator linear compaction and cached census (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-linear-compaction-census-v1.mjs | grep -Fx '{"layouts":100000,"merged":48215,"reads":500000,"trace":{"checks":262144,"alloc":43599,"close":43590,"trim":32889,"coalesce":33013,"denied":18}}'
