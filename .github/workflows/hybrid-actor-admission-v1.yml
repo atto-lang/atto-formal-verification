@@ -6,6 +6,7 @@ on:
       - 'models/hybrid-actor-credit-v1.smt2'
       - 'models/hybrid-actor-credit-u64-v1.smt2'
       - 'models/hybrid-actor-competing-producers-v1.mjs'
+      - 'models/hybrid-actor-supervisor-credit-v1.mjs'
       - '.github/workflows/hybrid-actor-admission-v1.yml'
   workflow_dispatch:
 permissions:
@@ -59,4 +60,11 @@ jobs:
           set -euo pipefail
           test "$(git hash-object --no-filters -- models/hybrid-actor-competing-producers-v1.mjs)" = 822e28e4fd7d0b5ada6de550c41ad800c5303585
           timeout 60s node models/hybrid-actor-competing-producers-v1.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify hierarchical supervisor credits and active retention
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- models/hybrid-actor-supervisor-credit-v1.mjs)" = d8964dc536841da7979533dacae9a7c401593785
+          timeout 60s node models/hybrid-actor-supervisor-credit-v1.mjs
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
