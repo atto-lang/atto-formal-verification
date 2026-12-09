@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/hybrid-actor-admission-v1.mjs'
       - 'models/hybrid-actor-credit-v1.smt2'
+      - 'models/hybrid-actor-credit-u64-v1.smt2'
       - '.github/workflows/hybrid-actor-admission-v1.yml'
   workflow_dispatch:
 permissions:
@@ -40,4 +41,14 @@ jobs:
           test ! -s "$RUNNER_TEMP/hybrid-credit.err"
           printf '%s\n' push unsat reserve_pull unsat settle_pull unsat cancel_pull unsat dispatch_push unsat dispatch_pull unsat stop unsat overbook_mutant sat duplicate_settlement_mutant sat lost_credit_mutant sat > "$RUNNER_TEMP/hybrid-credit.expected"
           diff -u "$RUNNER_TEMP/hybrid-credit.expected" "$RUNNER_TEMP/hybrid-credit.out"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Prove unsigned 64-bit credit range obligations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- models/hybrid-actor-credit-u64-v1.smt2)" = 066acf7c33b942a64463c9e787a663480ff398cf
+          timeout 30s z3 -smt2 models/hybrid-actor-credit-u64-v1.smt2 > "$RUNNER_TEMP/hybrid-u64.out" 2> "$RUNNER_TEMP/hybrid-u64.err"
+          test ! -s "$RUNNER_TEMP/hybrid-u64.err"
+          printf '%s\n' checked_guard_equivalence unsat push unsat reserve_pull unsat settle_pull unsat cancel_pull unsat dispatch_push unsat dispatch_pull unsat stop unsat full_admission_mutant sat duplicate_settlement_mutant sat wrapped_sum_mutant sat > "$RUNNER_TEMP/hybrid-u64.expected"
+          diff -u "$RUNNER_TEMP/hybrid-u64.expected" "$RUNNER_TEMP/hybrid-u64.out"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
