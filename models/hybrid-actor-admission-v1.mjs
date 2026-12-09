@@ -1,0 +1,73 @@
+// Independent bounded reference; not compiled guest/runtime evidence.
+// Run: node models/hybrid-actor-admission-v1.mjs
+function verify(){
+  const assert=(v,m)=>{if(!v)throw Error(m)};
+  const start={life:0,g:0,q:[0,0,0],reserve:0,active:-1,next:0,startup:0};
+  const key=s=>JSON.stringify(s);
+  const cap=2;
+  function choices(s,mutant=""){
+    const out=[];
+    const add=(name,change,meta={})=>{const t={...s,q:[...s.q]};change(t);out.push({name,t,...meta})};
+    const used=s.q[0]+s.q[1]+s.reserve;
+    if(s.life===0&&s.g<2)add("start",t=>{t.life=1;t.g++;t.startup=1;t.next=0});
+    if(s.life===1){
+      if(used<cap||mutant==="overbook")add("push",t=>t.q[0]++);
+      if(used<cap&&s.reserve<1)add("pull",t=>t.reserve++);
+      if(s.reserve){
+        for(const token of [0,1,2])if(token===s.g||mutant==="stale")add("completion",t=>{t.reserve--;t.q[1]++},{token});
+        add("cancelPull",t=>t.reserve--);
+      }
+      if(!s.q[2])for(const token of [0,1,2])if(token===s.g||mutant==="stale")add("timer",t=>t.q[2]=1,{token});
+      if(s.active===-1||mutant==="reentrant"){
+        if(s.startup)add("dispatch",t=>{t.startup=0;t.active=3},{lane:3});
+        else {
+          const order=[0,1,2].map(i=>(s.next+i)%3);
+          const lane=(mutant==="unfair"?[0,1,2]:order).find(i=>s.q[i]>0);
+          if(lane!==undefined)add("dispatch",t=>{t.q[lane]--;t.active=lane;t.next=(lane+1)%3},{lane});
+        }
+      }
+      add("stop",t=>{t.life=2;t.q=[0,0,0];t.reserve=0;t.startup=0});
+    }
+    if(s.active!==-1)add("finish",t=>{t.active=-1});
+    if(s.life===2&&s.active===-1)add("retire",t=>{t.life=0;t.next=0});
+    return out;
+  }
+  function check(s,e){
+    const t=e.t;
+    assert(t.q.every(n=>Number.isInteger(n)&&n>=0),"nonnegative");
+    assert(t.q[0]+t.q[1]+t.reserve<=cap,"mailbox-credit");
+    assert(t.q[2]<=1&&t.reserve<=1,"timer/pull bound");
+    assert(t.life===1||(!t.reserve&&!t.startup&&t.q.every(x=>!x)),"no admission after stop");
+    assert(t.life!==0||t.active===-1,"retirement fence");
+    if(e.name==="dispatch"){
+      assert(s.active===-1&&s.life===1,"nonreentrant");
+      if(s.startup)assert(e.lane===3,"startup first");
+      else {
+        const distance=(e.lane-s.next+3)%3;
+        for(let i=0;i<distance;i++)assert(!s.q[(s.next+i)%3],"round-robin");
+        assert(s.q[e.lane]>0,"dispatch requires pending work");
+      }
+    }
+    if(e.name==="completion"||e.name==="timer")assert(e.token===s.g,"generation fence");
+    if(e.name==="completion")assert(s.reserve===t.reserve+1&&t.q[1]===s.q[1]+1,"reservation conversion");
+    if(e.name==="start")assert(s.life===0&&t.g===s.g+1&&t.startup===1,"autonomous startup");
+    if(e.name==="stop")assert(t.active===s.active,"cooperative stop");
+  }
+  function explore(mutant=""){
+    const queue=[start],seen=new Set([key(start)]),kinds=new Set();let edges=0;
+    for(let i=0;i<queue.length;i++)for(const e of choices(queue[i],mutant)){
+      check(queue[i],e);edges++;kinds.add(e.name);
+      if(!seen.has(key(e.t))){seen.add(key(e.t));queue.push(e.t)}
+      assert(queue.length<100000,"exploration bound");
+    }
+    return {states:seen.size,edges,kinds:[...kinds].sort()};
+  }
+  const baseline=explore();const controls={};
+  for(const m of ["overbook","stale","reentrant","unfair"]){
+    let caught;try{explore(m)}catch(e){caught=e.message}
+    assert(caught&&caught!=="exploration bound",`mutant survived: ${m}`);
+    controls[m]=caught;
+  }
+  return {scope:"BOUNDED_HYBRID_ACTOR_REFERENCE_ONLY",capacity:cap,maxGeneration:2,...baseline,controls};
+}
+console.log(JSON.stringify(verify(), null, 2));
