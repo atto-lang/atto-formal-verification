@@ -225,3 +225,7 @@ jobs:
         run: |
           set -euo pipefail
           node models/per-yield-generator-packing-v1.mjs | grep -Fx '{"cases":4096,"valid":2401,"invalid":1695,"staleTail":1264,"negative_controls":["ignore_redefinition","omit_tail_scrub","reverse_restore_mapping"]}'
+      - name: Verify exact class reuse (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-exact-class-reuse-v1.mjs | grep -Fx '{"baseline":{"states":585,"edges":6954,"admitted":1432,"denied":5522,"reuse":376,"fragmentation":120},"mutants":[{"m":"wrong_class","bad":"cross-class reuse","op":{"op":"alloc","size":2},"edges":30},{"m":"reuse_generation","bad":"generation did not advance","op":{"op":"alloc","size":1},"edges":29},{"m":"refund_backing","bad":"backing conservation","op":{"op":"close","idx":0,"gen":1},"edges":6}]}'
