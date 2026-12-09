@@ -1,0 +1,37 @@
+name: GCD divisibility certificates (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'models/gcd-reduction-v1.smt2'
+      - '.github/workflows/gcd-reduction-v1.yml'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require same repository head
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify source and replay integer obligations
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object models/gcd-reduction-v1.smt2)" = 440defda14c4b2d35512f2e68584ce90a9fb959b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60s z3 -smt2 models/gcd-reduction-v1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' euclid-forward-common-divisor unsat euclid-reverse-common-divisor unsat coprime-divisibility-certificate unsat product-bezout-certificate unsat noncoprime-counterexample sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --
