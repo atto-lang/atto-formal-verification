@@ -229,3 +229,7 @@ jobs:
         run: |
           set -euo pipefail
           node models/generator-exact-class-reuse-v1.mjs | grep -Fx '{"baseline":{"states":585,"edges":6954,"admitted":1432,"denied":5522,"reuse":376,"fragmentation":120},"mutants":[{"m":"wrong_class","bad":"cross-class reuse","op":{"op":"alloc","size":2},"edges":30},{"m":"reuse_generation","bad":"generation did not advance","op":{"op":"alloc","size":1},"edges":29},{"m":"refund_backing","bad":"backing conservation","op":{"op":"close","idx":0,"gen":1},"edges":6}]}'
+      - name: Verify best-fit backing conservation (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-best-fit-backing-v1.mjs | grep -Fx '{"exact":{"states":585,"edges":5026,"accepted":1432,"denied":3594,"larger":0,"retired":482,"fragmented":120,"slack":0},"best":{"states":651,"edges":5516,"accepted":1624,"denied":3892,"larger":43,"retired":577,"fragmented":89,"slack":472}}'
