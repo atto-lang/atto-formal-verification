@@ -237,3 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           node models/generator-tail-reclaim-v1.mjs | grep -Fx '{"baseline":{"states":720,"edges":5559,"admit":1328,"deny":4231,"trim":335,"reclaimed":678,"realloc":193,"staleChecks":15196},"mutants":[{"m":"reset_generation","bad":"issuance watermark regressed","edges":30},{"m":"trim_live","bad":"live extent changed","edges":8},{"m":"trim_without_drain","bad":"no physical drain evidence","edges":31}]}'
+      - name: Verify coalescing and splitting (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-coalesce-split-v1.mjs | grep -Fx '{"cases":17000,"merges":4301,"splits":3233,"denied":8138,"negative_witnesses":["merge_live","reuse_old_generation","undersized_split"]}'
