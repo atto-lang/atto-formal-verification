@@ -1,0 +1,97 @@
+name: Actor bump alignment budget (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - models/actor-bump-alignment-budget-v1.mjs
+      - models/actor-bump-alignment-budget-v1.smt2
+      - models/actor-bump-wide-u64-v1.smt2
+      - models/actor-bump-alignment-u64-v2.smt2
+      - models/actor-bump-guard-equivalence-v1.smt2
+      - models/actor-bump-u64-reference-v1.c
+      - models/recovered-arena/**
+      - .github/workflows/actor-bump-alignment-budget-v1.yml
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Execute bounded alignment model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object models/actor-bump-alignment-budget-v1.mjs)" = f95d92989d96bdf5b496cd2222735971b0a72e59
+          node models/actor-bump-alignment-budget-v1.mjs | tee /tmp/arena-model.json
+          grep -Fx '{"cases":156816,"accepted":22224,"denied":134592,"witnesses":{"wrap":{"cap":0,"cursor":0,"n":32,"a":1},"deny-write":{"cap":1,"cursor":0,"n":0,"a":0},"omit-padding":{"cap":3,"cursor":1,"n":1,"a":2}}}' /tmp/arena-model.json
+      - name: Check integer bounds proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-alignment-budget-v1.smt2)" = 20c9ea9545c678bf4f1ea891aed30a57523df98b
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 models/actor-bump-alignment-budget-v1.smt2 > /tmp/arena-proof.txt
+          printf 'unsat\nunsat\nsat\n' > /tmp/arena-expected.txt
+          diff -u /tmp/arena-expected.txt /tmp/arena-proof.txt
+      - name: Verify widened machine-width invariants
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-wide-u64-v1.smt2)" = 968aab81aa7fadf92fb386ec4e0f48b30b4b964a
+          z3 models/actor-bump-wide-u64-v1.smt2 > /tmp/arena-wide-proof.txt
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\n' > /tmp/arena-wide-expected.txt
+          diff -u /tmp/arena-wide-expected.txt /tmp/arena-wide-proof.txt
+      - name: Execute native offset admission reference (HOST_ONLY)
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-u64-reference-v1.c)" = 68009593863f7b32970f53e083ee23832a6b3671
+          for opt in 0 3; do
+            gcc -std=c11 -Wall -Wextra -Werror -O"$opt" models/actor-bump-u64-reference-v1.c -o /tmp/arena-ref
+            /tmp/arena-ref | grep -Fx 'PASS cases=1083521'
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined models/actor-bump-u64-reference-v1.c -o /tmp/arena-ref-san
+          /tmp/arena-ref-san | grep -Fx 'PASS cases=1083521'
+      - name: Verify all unsigned alignments and mathematical guard equivalence
+        run: |
+          set -euo pipefail
+          test "$(git hash-object models/actor-bump-alignment-u64-v2.smt2)" = 454f8a6dc1a60a95d0bd5af52251886a456cf929
+          test "$(git hash-object models/actor-bump-guard-equivalence-v1.smt2)" = babcd2bf259bb45f49bcc0375c1025271baba579
+          z3 models/actor-bump-alignment-u64-v2.smt2 > /tmp/align.actual
+          { for i in $(seq 1 64); do echo unsat; done; echo sat; } > /tmp/align.expected
+          diff -u /tmp/align.expected /tmp/align.actual
+          z3 models/actor-bump-guard-equivalence-v1.smt2 > /tmp/guard.actual
+          printf 'unsat\nunsat\nunsat\nsat\n' > /tmp/guard.expected
+          diff -u /tmp/guard.expected /tmp/guard.actual
+      - name: Replay recovered Dec 2 arena reference (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends libz3-4
+          cd models/recovered-arena
+          test "$(git hash-object arena.smt2)" = d6494d0d1b9834ac9a5a26d620a2a52775df687d
+          test "$(git hash-object arena-capacity.smt2)" = d700108996b02087fe92847b601770c04664e203
+          test "$(git hash-object arena-direct.smt2)" = 06a6aaafe1da34d2311f36c9765bff31f83d54af
+          test "$(git hash-object replay.py)" = a6f95e564ecd0ef16ca2a4679ff303d2fd422f51
+          unset PYTHONOPTIMIZE
+          python3 replay.py | tee "$RUNNER_TEMP/recovered-arena.log"
+          grep -Fx 'capacity integer lemma: unsat' "$RUNNER_TEMP/recovered-arena.log"
+          grep -Fx 'SMT: unsat unsat unsat unsat unsat unsat unsat sat sat sat sha256: 6de7460ac3b24d9ea7473d29d40ed9dfd8822d2b64501f8e605b082983490f12' "$RUNNER_TEMP/recovered-arena.log"
+          grep -Fx '{"cases": 1680865, "admitted": 241785, "rejected": 1439080, "failures": 0, "negative_controls": 2}' "$RUNNER_TEMP/recovered-arena.log"
+          git diff --exit-code HEAD --
+      - name: Execute decomposed machine-width guard lemmas (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          p=models/recovered-arena/guard-decomposition.smt2
+          test "$(git hash-object "$p")" = 6f92c58af43cf65668fdfceb4e5a28d7ebe2e2df
+          timeout 90s z3 -smt2 "$p" > "$RUNNER_TEMP/guard-decomposition.actual"
+          { for i in $(seq 1 7); do echo unsat; done; echo sat; echo sat; } > "$RUNNER_TEMP/guard-decomposition.expected"
+          diff -u "$RUNNER_TEMP/guard-decomposition.expected" "$RUNNER_TEMP/guard-decomposition.actual"
+          cat "$RUNNER_TEMP/guard-decomposition.actual"
+          git diff --exit-code HEAD --
