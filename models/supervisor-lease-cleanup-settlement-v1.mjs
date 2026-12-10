@@ -1,5 +1,5 @@
 // Independent bounded reference, not runtime or compiler qualification.
-function verify() {
+function verify(fault="") {
   // Serialized reference: one child incarnation, two cleanup obligations, one supervisor receipt.
   const assert=(v,m)=>{if(!v)throw Error(m)};
   const seed={phase:"RUNNING",turn:"NONE",debt:[0,0],notice:"RESERVED"};
@@ -8,21 +8,21 @@ function verify() {
   const actions=[];
   for(const op of ops)for(const role of ["child","supervisor","provider"])for(const generation of [1,2])for(const slot of [0,1])actions.push({op,role,generation,slot});
   function step(s,a) {
-    if(a.generation!==1)return null;
+    if(a.generation!==1&&fault!=="stale-generation")return null;
     const t={...s,debt:[...s.debt]},d=s.debt[a.slot];
     const live=s.phase==="RUNNING",fenced=s.phase==="FENCED";
     switch(a.op){
-      case "enter":if(!live||a.role!=="child"||s.turn!=="NONE")return null;t.turn="DATA";break;
+      case "enter":if((!live&&fault!=="late-data")||a.role!=="child"||s.turn!=="NONE")return null;t.turn="DATA";break;
       case "suspend":if(!live||a.role!=="child"||s.turn!=="DATA")return null;t.turn="SUSPENDED";break;
       case "resume":if(!live||a.role!=="child"||s.turn!=="SUSPENDED")return null;t.turn="DATA";break;
       case "leave":if(a.role!=="child"||s.turn==="NONE"||s.phase==="RETIRED")return null;t.turn="NONE";break;
       case "allocate":if(!live||a.role!=="child"||s.turn!=="DATA"||d!==0)return null;t.debt[a.slot]=1;break;
       case "fence":if(!live||a.role!=="supervisor")return null;t.phase="FENCED";break;
       case "claim":if(!fenced||a.role!=="provider"||d!==1)return null;t.debt[a.slot]=2;break;
-      case "settle":if(!fenced||a.role!=="provider"||d!==2)return null;t.debt[a.slot]=3;break;
-      case "publish":if(!fenced||a.role!=="supervisor"||s.notice!=="RESERVED")return null;t.notice="PUBLISHED";break;
+      case "settle":if(!fenced||a.role!=="provider"||(d!==2&&!(fault==="unclaimed-settle"&&d===1)&&!(fault==="duplicate-settle"&&d===3)))return null;t.debt[a.slot]=3;break;
+      case "publish":if(!fenced||(a.role!=="supervisor"&&fault!=="child-control")||s.notice!=="RESERVED")return null;t.notice="PUBLISHED";break;
       case "ack":if(a.role!=="supervisor"||s.notice!=="PUBLISHED")return null;t.notice="ACKED";break;
-      case "retire":if(!fenced||a.role!=="supervisor"||s.turn!=="NONE"||s.debt.some(x=>x===1||x===2)||s.notice==="RESERVED")return null;t.phase="RETIRED";break;
+      case "retire":if(!fenced||a.role!=="supervisor"||(s.turn!=="NONE"&&fault!=="early-retirement")||(s.debt.some(x=>x===1||x===2)&&fault!=="cleanup-debt")||(s.notice==="RESERVED"&&fault!=="lost-notice"))return null;t.phase="RETIRED";break;
       default:throw Error("unknown operation");
     }
     return t;
@@ -68,4 +68,9 @@ function verify() {
   assert(q.some(s=>s.phase==="FENCED"&&s.notice==="ACKED"&&s.debt.every(x=>x===2)),"no independent CONTROL progress with debt");
   return {scope:"BOUNDED_SERIAL_SUPERVISOR_LEASE_AND_CLEANUP",states:seen.size,...counts,coverage};
 }
-console.log(JSON.stringify(verify(),null,2));
+const baseline=verify(), detected={};
+for(const fault of ["stale-generation","late-data","child-control","unclaimed-settle","duplicate-settle","early-retirement","lost-notice","cleanup-debt"]) {
+  try { verify(fault); } catch(e) { if(!e.message.startsWith("admission mismatch ")) throw e; detected[fault]=e.message; }
+  if(!detected[fault]) throw Error("surviving mutation "+fault);
+}
+console.log(JSON.stringify({baseline,detected},null,2));
