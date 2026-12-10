@@ -8,6 +8,7 @@ on:
       - 'models/hybrid-actor-competing-producers-v1.mjs'
       - 'models/hybrid-actor-supervisor-credit-v1.mjs'
       - 'models/hybrid-actor-physical-turn-v1.mjs'
+      - 'models/hybrid-actor-shared-carrier-isolation-v1.mjs'
       - '.github/workflows/hybrid-actor-admission-v1.yml'
   workflow_dispatch:
 permissions:
@@ -75,4 +76,11 @@ jobs:
           set -euo pipefail
           test "$(git hash-object --no-filters -- models/hybrid-actor-physical-turn-v1.mjs)" = 5f55b94410c1cf01b8b435a560e845f0610c36d4
           timeout 60s node models/hybrid-actor-physical-turn-v1.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify shared carrier exclusivity and sibling isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- models/hybrid-actor-shared-carrier-isolation-v1.mjs)" = 311f398e3c0a6adb191c5bf5d30ace9ca1bcdca4
+          timeout 60s node models/hybrid-actor-shared-carrier-isolation-v1.mjs
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
