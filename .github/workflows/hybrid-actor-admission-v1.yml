@@ -8,6 +8,7 @@ on:
       - 'models/hybrid-actor-competing-producers-v1.mjs'
       - 'models/hybrid-actor-supervisor-credit-v1.mjs'
       - 'models/hybrid-actor-physical-turn-v1.mjs'
+      - 'models/hybrid-actor-shared-dedicated-carriers-v1.mjs'
       - 'models/hybrid-actor-shared-carrier-isolation-v1.mjs'
       - '.github/workflows/hybrid-actor-admission-v1.yml'
   workflow_dispatch:
@@ -83,4 +84,11 @@ jobs:
           set -euo pipefail
           test "$(git hash-object --no-filters -- models/hybrid-actor-shared-carrier-isolation-v1.mjs)" = 311f398e3c0a6adb191c5bf5d30ace9ca1bcdca4
           timeout 60s node models/hybrid-actor-shared-carrier-isolation-v1.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify shared and dedicated carrier isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- models/hybrid-actor-shared-dedicated-carriers-v1.mjs)" = 5aa155bd7e910b434c443cc6f19a8cb21433637c
+          timeout 60s node models/hybrid-actor-shared-dedicated-carriers-v1.mjs
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
