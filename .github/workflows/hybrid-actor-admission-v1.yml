@@ -7,6 +7,7 @@ on:
       - 'models/hybrid-actor-credit-u64-v1.smt2'
       - 'models/hybrid-actor-competing-producers-v1.mjs'
       - 'models/hybrid-actor-supervisor-credit-v1.mjs'
+      - 'models/hybrid-actor-physical-turn-v1.mjs'
       - '.github/workflows/hybrid-actor-admission-v1.yml'
   workflow_dispatch:
 permissions:
@@ -67,4 +68,11 @@ jobs:
           set -euo pipefail
           test "$(git hash-object --no-filters -- models/hybrid-actor-supervisor-credit-v1.mjs)" = 3b5b37a12b3f6f4171f64653343409db0ae3f972
           timeout 60s node models/hybrid-actor-supervisor-credit-v1.mjs
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify physical turn authority and quiescent restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters -- models/hybrid-actor-physical-turn-v1.mjs)" = 5f55b94410c1cf01b8b435a560e845f0610c36d4
+          timeout 60s node models/hybrid-actor-physical-turn-v1.mjs
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
