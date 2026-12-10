@@ -8,13 +8,14 @@ on:
       - models/actor-bump-alignment-u64-v2.smt2
       - models/actor-bump-guard-equivalence-v1.smt2
       - models/actor-bump-u64-reference-v1.c
+      - models/recovered-arena/**
       - .github/workflows/actor-bump-alignment-budget-v1.yml
 permissions:
   contents: read
 jobs:
   model:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -69,3 +70,18 @@ jobs:
           z3 models/actor-bump-guard-equivalence-v1.smt2 > /tmp/guard.actual
           printf 'unsat\nunsat\nunsat\nsat\n' > /tmp/guard.expected
           diff -u /tmp/guard.expected /tmp/guard.actual
+      - name: Replay recovered Dec 2 arena reference (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends libz3-4
+          cd models/recovered-arena
+          test "$(git hash-object arena.smt2)" = d6494d0d1b9834ac9a5a26d620a2a52775df687d
+          test "$(git hash-object arena-capacity.smt2)" = d700108996b02087fe92847b601770c04664e203
+          test "$(git hash-object arena-direct.smt2)" = 06a6aaafe1da34d2311f36c9765bff31f83d54af
+          test "$(git hash-object replay.py)" = a6f95e564ecd0ef16ca2a4679ff303d2fd422f51
+          unset PYTHONOPTIMIZE
+          python3 replay.py | tee "$RUNNER_TEMP/recovered-arena.log"
+          grep -Fx 'capacity integer lemma: unsat' "$RUNNER_TEMP/recovered-arena.log"
+          grep -Fx 'SMT: unsat unsat unsat unsat unsat unsat unsat sat sat sat sha256: 6de7460ac3b24d9ea7473d29d40ed9dfd8822d2b64501f8e605b082983490f12' "$RUNNER_TEMP/recovered-arena.log"
+          grep -Fx '{"cases": 1680865, "admitted": 241785, "rejected": 1439080, "failures": 0, "negative_controls": 2}' "$RUNNER_TEMP/recovered-arena.log"
+          git diff --exit-code HEAD --

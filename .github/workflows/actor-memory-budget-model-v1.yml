@@ -12,6 +12,10 @@ on:
       - 'models/generation-fenced-transfer-v1.smt2'
       - 'models/mailbox-escrow-generation-v1.mjs'
       - 'models/mailbox-escrow-phase-authority-v2.mjs'
+      - 'models/escrow-restart-authority-v1.mjs'
+      - 'models/physical-receipt-binding-v1.mjs'
+      - 'models/early-drop-commutation.smt2'
+      - 'models/resource-future-use-fixed-point-v1.mjs'
       - 'models/mailbox-receipt-phase-v2.mjs'
       - 'models/hierarchical-split-reservation-v1.mjs'
       - 'models/checked-memory-budget-v1.c'
@@ -175,3 +179,73 @@ jobs:
           assert.equal(r.mutations.length,3);
           assert.ok(r.mutations.every(x=>x.bad==='receipt mismatch'));
           JS
+      - name: Verify restart and issuer fencing (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/escrow-restart-authority-v1.mjs > /tmp/restart.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('/tmp/restart.json','utf8'));
+          assert.deepEqual(r.baseline,{"states":88,"edges":101816,"accepted":276,"denied":101540,"restart":4});
+          assert.equal(r.mutations.length,5);
+          assert.ok(r.mutations.every(x=>x.bad==='receipt mismatch'));
+          JS
+      - name: Verify physical receipt binding abstraction (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/physical-receipt-binding-v1.mjs > /tmp/physical-binding.json
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync('/tmp/physical-binding.json','utf8'));
+          assert.deepEqual(r.baseline,{"states":20,"edges":220,"accepted":20,"denied":200,"quarantines":10});
+          assert.equal(r.mutations.length,3);
+          assert.ok(r.mutations.every(x=>typeof x.bad==='string'));
+          JS
+      - name: Verify conditional early release and counterexamples (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          z3 models/early-drop-commutation.smt2 > /tmp/early-drop-proof.txt
+          printf 'unsat\nunsat\nsat\nsat\n' > /tmp/early-drop-expected.txt
+          diff -u /tmp/early-drop-expected.txt /tmp/early-drop-proof.txt
+      - name: Verify future-use least fixed point (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/resource-future-use-fixed-point-v1.mjs | grep -Fx '{"cases":12288,"cycleGraphs":448,"negative_controls":2}'
+      - name: Verify generator use-def worklist (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-use-def-worklist-v1.mjs | grep -Fx '{"cases":32768,"controls":98304,"unreachable_cases":16384}'
+      - name: Verify compact generator layout (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/module-compact-generator-layout-v1.mjs | grep -Fx '{"masks":65536,"offsets":524288,"reuse":65536,"checks":262144}'
+      - name: Verify sequential per-yield generator packing (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/per-yield-generator-packing-v1.mjs | grep -Fx '{"cases":4096,"valid":2401,"invalid":1695,"staleTail":1264,"negative_controls":["ignore_redefinition","omit_tail_scrub","reverse_restore_mapping"]}'
+      - name: Verify exact class reuse (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-exact-class-reuse-v1.mjs | grep -Fx '{"baseline":{"states":585,"edges":6954,"admitted":1432,"denied":5522,"reuse":376,"fragmentation":120},"mutants":[{"m":"wrong_class","bad":"cross-class reuse","op":{"op":"alloc","size":2},"edges":30},{"m":"reuse_generation","bad":"generation did not advance","op":{"op":"alloc","size":1},"edges":29},{"m":"refund_backing","bad":"backing conservation","op":{"op":"close","idx":0,"gen":1},"edges":6}]}'
+      - name: Verify best-fit backing conservation (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-best-fit-backing-v1.mjs | grep -Fx '{"exact":{"states":585,"edges":5026,"accepted":1432,"denied":3594,"larger":0,"retired":482,"fragmented":120,"slack":0},"best":{"states":651,"edges":5516,"accepted":1624,"denied":3892,"larger":43,"retired":577,"fragmented":89,"slack":472}}'
+      - name: Verify tail reclaim and issuance watermark (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-tail-reclaim-v1.mjs | grep -Fx '{"baseline":{"states":720,"edges":5559,"admit":1328,"deny":4231,"trim":335,"reclaimed":678,"realloc":193,"staleChecks":15196},"mutants":[{"m":"reset_generation","bad":"issuance watermark regressed","edges":30},{"m":"trim_live","bad":"live extent changed","edges":8},{"m":"trim_without_drain","bad":"no physical drain evidence","edges":31}]}'
+      - name: Verify coalescing and splitting (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-coalesce-split-v1.mjs | grep -Fx '{"cases":17000,"merges":4301,"splits":3233,"denied":8138,"negative_witnesses":["merge_live","reuse_old_generation","undersized_split"]}'
+      - name: Verify generator linear compaction and cached census (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-linear-compaction-census-v1.mjs | grep -Fx '{"layouts":100000,"merged":48215,"reads":500000,"trace":{"checks":262144,"alloc":43599,"close":43590,"trim":32889,"coalesce":33013,"denied":18}}'
+      - name: Verify stable free index (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          node models/generator-free-index-v1.mjs | grep -Fx '{"baseline":{"states":106,"edges":2544,"accept":684,"deny":1860},"mutants":[{"m":"omit_backlink","bad":"link invariant","edges":258},{"m":"stale_bit","bad":"bitmap or count invariant","edges":41}]}'
