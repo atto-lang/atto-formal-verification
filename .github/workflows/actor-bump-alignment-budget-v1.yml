@@ -85,3 +85,13 @@ jobs:
           grep -Fx 'SMT: unsat unsat unsat unsat unsat unsat unsat sat sat sat sha256: 6de7460ac3b24d9ea7473d29d40ed9dfd8822d2b64501f8e605b082983490f12' "$RUNNER_TEMP/recovered-arena.log"
           grep -Fx '{"cases": 1680865, "admitted": 241785, "rejected": 1439080, "failures": 0, "negative_controls": 2}' "$RUNNER_TEMP/recovered-arena.log"
           git diff --exit-code HEAD --
+      - name: Execute decomposed machine-width guard lemmas (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          p=models/recovered-arena/guard-decomposition.smt2
+          test "$(git hash-object "$p")" = 6f92c58af43cf65668fdfceb4e5a28d7ebe2e2df
+          timeout 90s z3 -smt2 "$p" > "$RUNNER_TEMP/guard-decomposition.actual"
+          { for i in $(seq 1 7); do echo unsat; done; echo sat; echo sat; } > "$RUNNER_TEMP/guard-decomposition.expected"
+          diff -u "$RUNNER_TEMP/guard-decomposition.expected" "$RUNNER_TEMP/guard-decomposition.actual"
+          cat "$RUNNER_TEMP/guard-decomposition.actual"
+          git diff --exit-code HEAD --
