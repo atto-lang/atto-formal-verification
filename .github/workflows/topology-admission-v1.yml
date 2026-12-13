@@ -2,6 +2,7 @@ name: Supervisor topology admission (MODEL_ONLY)
 on:
   pull_request:
     paths:
+      - 'models/actor-slot-capacity-induction-v1.smt2'
       - 'models/actor-lifecycle-capacity-v2.cpp'
       - 'models/topology-admission-v1.mjs'
       - 'models/topology-rank-induction-v1.smt2'
@@ -64,4 +65,15 @@ jobs:
           cat "$RUNNER_TEMP/lifecycle-gcc.out"
           grep -Fx 'states=607850 edges=2982792 settled=729 failure=' "$RUNNER_TEMP/lifecycle-gcc.out"
           test "$(grep -c '^rejected: ' "$RUNNER_TEMP/lifecycle-gcc.out")" = 7
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Verify parametric slot and join induction (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          src=models/actor-slot-capacity-induction-v1.smt2
+          test "$(git rev-parse HEAD:$src)" = "$(git hash-object --no-filters "$src")"
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/slot-induction.out" 2> "$RUNNER_TEMP/slot-induction.err"
+          test ! -s "$RUNNER_TEMP/slot-induction.err"
+          cat "$RUNNER_TEMP/slot-induction.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/slot-induction.out"
           test -z "$(git status --porcelain --untracked-files=all)"
