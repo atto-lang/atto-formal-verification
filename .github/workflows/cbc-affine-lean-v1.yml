@@ -23,7 +23,7 @@ jobs:
           sudo apt-get install -y elan
           elan toolchain install leanprover/lean4:v4.19.0
           elan run leanprover/lean4:v4.19.0 lean --version
-          elan run leanprover/lean4:v4.19.0 lean --wfail lean/CbcAffineV1.lean
+          elan run leanprover/lean4:v4.19.0 lean -DwarningAsError=true lean/CbcAffineV1.lean
           python3 - <<'PY'
           from pathlib import Path
           s=Path('lean/CbcAffineV1.lean').read_text()
@@ -31,8 +31,8 @@ jobs:
           assert s.count(anchor)==1
           Path('/tmp/CbcAffineMutant.lean').write_text(s.replace(anchor,'  | .consumed, .borrow => some .owned\n'+anchor))
           PY
-          if elan run leanprover/lean4:v4.19.0 lean --wfail /tmp/CbcAffineMutant.lean > "$RUNNER_TEMP/mutant.log" 2>&1; then
+          if elan run leanprover/lean4:v4.19.0 lean -DwarningAsError=true /tmp/CbcAffineMutant.lean > "$RUNNER_TEMP/mutant.log" 2>&1; then
             echo 'Unexpected mutant acceptance'; exit 1
           fi
-          grep -E 'error:|unsolved goals' "$RUNNER_TEMP/mutant.log"
+          grep -E 'error:.*(rfl|unsolved goals|type mismatch)' "$RUNNER_TEMP/mutant.log"
           echo LEAN_AFFINE_KERNEL_AND_MUTANT_PASS
