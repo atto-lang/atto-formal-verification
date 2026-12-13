@@ -2,6 +2,7 @@ name: Supervisor topology admission (MODEL_ONLY)
 on:
   pull_request:
     paths:
+      - 'models/actor-lifecycle-capacity-v2.cpp'
       - 'models/topology-admission-v1.mjs'
       - 'models/topology-rank-induction-v1.smt2'
       - '.github/workflows/topology-admission-v1.yml'
@@ -10,7 +11,7 @@ permissions:
 jobs:
   model:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -46,4 +47,21 @@ jobs:
           test ! -s "$RUNNER_TEMP/topology-rank.err"
           cat "$RUNNER_TEMP/topology-rank.out"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/topology-rank.out"
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Verify contended actor lifecycle (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          src=models/actor-lifecycle-capacity-v2.cpp
+          test "$(git rev-parse HEAD:$src)" = "$(git hash-object --no-filters "$src")"
+          g++ --version
+          clang++ --version
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror "$src" -o "$RUNNER_TEMP/lifecycle-gcc"
+          timeout 180s "$RUNNER_TEMP/lifecycle-gcc" > "$RUNNER_TEMP/lifecycle-gcc.out"
+          clang++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all "$src" -o "$RUNNER_TEMP/lifecycle-clang"
+          timeout 300s "$RUNNER_TEMP/lifecycle-clang" > "$RUNNER_TEMP/lifecycle-clang.out"
+          diff -u "$RUNNER_TEMP/lifecycle-gcc.out" "$RUNNER_TEMP/lifecycle-clang.out"
+          cat "$RUNNER_TEMP/lifecycle-gcc.out"
+          grep -Fx 'states=607850 edges=2982792 settled=729 failure=' "$RUNNER_TEMP/lifecycle-gcc.out"
+          test "$(grep -c '^rejected: ' "$RUNNER_TEMP/lifecycle-gcc.out")" = 7
           test -z "$(git status --porcelain --untracked-files=all)"
