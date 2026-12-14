@@ -2,6 +2,7 @@ name: Supervisor topology admission (MODEL_ONLY)
 on:
   pull_request:
     paths:
+      - 'models/actor-drain-fixed-width-v1.smt2'
       - 'models/actor-drain-progress-v1.smt2'
       - 'models/actor-slot-capacity-induction-v1.smt2'
       - 'models/actor-lifecycle-capacity-v2.cpp'
@@ -88,4 +89,15 @@ jobs:
           test ! -s "$RUNNER_TEMP/drain-progress.err"
           cat "$RUNNER_TEMP/drain-progress.out"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/drain-progress.out"
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Verify fixed-width drain ranking (MODEL_ONLY)
+        run: |
+          set -euo pipefail
+          src=models/actor-drain-fixed-width-v1.smt2
+          test "$(git rev-parse HEAD:$src)" = "$(git hash-object --no-filters "$src")"
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/drain-fixed-width.out" 2> "$RUNNER_TEMP/drain-fixed-width.err"
+          test ! -s "$RUNNER_TEMP/drain-fixed-width.err"
+          cat "$RUNNER_TEMP/drain-fixed-width.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/drain-fixed-width.out"
           test -z "$(git status --porcelain --untracked-files=all)"
