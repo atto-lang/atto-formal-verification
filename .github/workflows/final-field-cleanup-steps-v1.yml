@@ -9,6 +9,8 @@ on:
       - 'smt/final-field-cleanup-pending-v1.smt2'
       - 'smt/final-field-cleanup-pending-many-v1.smt2'
       - 'smt/final-field-cleanup-receipts-v1.smt2'
+      - 'smt/final-field-cleanup-receipt-finite-v1.smt2'
+      - 'smt/final-field-cleanup-receipt-u64-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - 'models/check_final_field_pending_many.py'
@@ -23,6 +25,8 @@ on:
       - 'smt/final-field-cleanup-pending-v1.smt2'
       - 'smt/final-field-cleanup-pending-many-v1.smt2'
       - 'smt/final-field-cleanup-receipts-v1.smt2'
+      - 'smt/final-field-cleanup-receipt-finite-v1.smt2'
+      - 'smt/final-field-cleanup-receipt-u64-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - 'models/check_final_field_pending_many.py'
@@ -133,4 +137,22 @@ jobs:
           test ! -s "$RUNNER_TEMP/cleanup-receipts.err"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-receipts.out"
           cat "$RUNNER_TEMP/cleanup-receipts.out"
+          test -z "$(git status --porcelain)"
+      - name: Receipt exhaustion parametric proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-receipt-finite-v1.smt2)" = 23cf99e6f66ffc029a2d5286b47085665ed13807
+          timeout 60s z3 -smt2 smt/final-field-cleanup-receipt-finite-v1.smt2 > "$RUNNER_TEMP/receipt-finite-0.out" 2> "$RUNNER_TEMP/receipt-finite-0.err"
+          test ! -s "$RUNNER_TEMP/receipt-finite-0.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/receipt-finite-0.out"
+          cat "$RUNNER_TEMP/receipt-finite-0.out"
+          test -z "$(git status --porcelain)"
+      - name: Receipt exhaustion u64 bitvector proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-receipt-u64-v1.smt2)" = 62fd056eddc3dc69139aa2cec4485188951b3f35
+          timeout 60s z3 -smt2 smt/final-field-cleanup-receipt-u64-v1.smt2 > "$RUNNER_TEMP/receipt-finite-1.out" 2> "$RUNNER_TEMP/receipt-finite-1.err"
+          test ! -s "$RUNNER_TEMP/receipt-finite-1.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/receipt-finite-1.out"
+          cat "$RUNNER_TEMP/receipt-finite-1.out"
           test -z "$(git status --porcelain)"
