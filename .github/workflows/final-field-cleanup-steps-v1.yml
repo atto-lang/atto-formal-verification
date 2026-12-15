@@ -6,6 +6,7 @@ on:
       - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'smt/final-field-cleanup-refinement-v1.smt2'
+      - 'smt/final-field-cleanup-pending-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
@@ -16,6 +17,7 @@ on:
       - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'smt/final-field-cleanup-refinement-v1.smt2'
+      - 'smt/final-field-cleanup-pending-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
@@ -90,4 +92,13 @@ jobs:
           test ! -s "$RUNNER_TEMP/cleanup-induction.err"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-induction.out"
           cat "$RUNNER_TEMP/cleanup-induction.out"
+          test -z "$(git status --porcelain)"
+      - name: Pending destructor debt and cancellation proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-pending-v1.smt2)" = b2c32deeb28ab4de55e886c70b074719095dd48c
+          timeout 60s z3 -smt2 smt/final-field-cleanup-pending-v1.smt2 > "$RUNNER_TEMP/cleanup-pending.out" 2> "$RUNNER_TEMP/cleanup-pending.err"
+          test ! -s "$RUNNER_TEMP/cleanup-pending.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-pending.out"
+          cat "$RUNNER_TEMP/cleanup-pending.out"
           test -z "$(git status --porcelain)"
