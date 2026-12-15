@@ -32,9 +32,12 @@ jobs:
           gcc --version
           javac -version
           timeout 120s bash tests/run-lease-reclaim.sh
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends z3
-          z3 --version
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/z3-4.13.3.zip" https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip
+          unzip -q "$RUNNER_TEMP/z3-4.13.3.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/z3-4.13.3-x64-glibc-2.35/bin:$PATH"
+          echo "$RUNNER_TEMP/z3-4.13.3-x64-glibc-2.35/bin" >> "$GITHUB_PATH"
+          z3 --version | tee "$RUNNER_TEMP/z3-version"
+          grep -Eq '^Z3 version 4\.13\.3( |$)' "$RUNNER_TEMP/z3-version"
           timeout 60s z3 -smt2 formal/LeaseReclaimSafety.smt2 > "$RUNNER_TEMP/lease.out" 2> "$RUNNER_TEMP/lease.err"
           test ! -s "$RUNNER_TEMP/lease.err"
           cat "$RUNNER_TEMP/lease.out"
@@ -44,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git hash-object --no-filters formal/LeaseSetInduction.smt2)" = 27f5228f22f155b9ad645e76c8c6b67e3afb0112
-          timeout 60s z3 -smt2 formal/LeaseSetInduction.smt2 > "$RUNNER_TEMP/lease-set.out" 2> "$RUNNER_TEMP/lease-set.err"
+          timeout 60s z3 -smt2 formal/LeaseSetInduction.smt2 > "$RUNNER_TEMP/lease-set.out" 2> "$RUNNER_TEMP/lease-set.err" || { cat "$RUNNER_TEMP/lease-set.out" "$RUNNER_TEMP/lease-set.err" >&2; exit 1; }
           test ! -s "$RUNNER_TEMP/lease-set.err"
           cat "$RUNNER_TEMP/lease-set.out"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/lease-set.out"
