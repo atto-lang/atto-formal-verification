@@ -3,11 +3,13 @@ on:
   pull_request:
     paths:
       - 'smt/final-field-cleanup-steps-v1.smt2'
+      - 'models/check_final_field_cleanup_steps.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   push:
     branches: [main]
     paths:
       - 'smt/final-field-cleanup-steps-v1.smt2'
+      - 'models/check_final_field_cleanup_steps.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   workflow_dispatch:
 permissions:
@@ -38,3 +40,10 @@ jobs:
           cat "$RUNNER_TEMP/cleanup.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY: obligations=8 weakened_guard_witnesses=3 positive_controls=3'
+      - name: Exhaustive independent state-transition oracle
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters models/check_final_field_cleanup_steps.py)" = ddc3e85899aa183db4b7f0e8c5974a6ed905865c
+          PYTHONOPTIMIZE=0 timeout 60s python3 models/check_final_field_cleanup_steps.py | tee "$RUNNER_TEMP/cleanup-oracle.out"
+          printf '%s\n' 'reachable states=18 transitions=126 successful_drop_edges=6' 'weakened guard witnesses=early_finish:5,duplicate_drop:6,early_publish:3' 'cleanup enabled-progress control passed; no scheduler fairness claim' | diff -u - "$RUNNER_TEMP/cleanup-oracle.out"
+          test -z "$(git status --porcelain)"
