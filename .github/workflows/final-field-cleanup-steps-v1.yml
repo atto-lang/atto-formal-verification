@@ -10,6 +10,7 @@ on:
       - 'smt/final-field-cleanup-pending-many-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
+      - 'models/check_final_field_pending_many.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   push:
     branches: [main]
@@ -22,6 +23,7 @@ on:
       - 'smt/final-field-cleanup-pending-many-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
+      - 'models/check_final_field_pending_many.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   workflow_dispatch:
 permissions:
@@ -112,4 +114,12 @@ jobs:
           test ! -s "$RUNNER_TEMP/cleanup-many.err"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-many.out"
           cat "$RUNNER_TEMP/cleanup-many.out"
+          test -z "$(git status --porcelain)"
+      - name: Exhaustive pending destructor identity/count correspondence
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters models/check_final_field_pending_many.py)" = c6ef11e69716005db2229c5f2ad56d8224585a0a
+          PYTHONOPTIMIZE=0 timeout 60s python3 models/check_final_field_pending_many.py > "$RUNNER_TEMP/cleanup-many-oracle.out"
+          printf '%s\n' 'TOTAL states=13818 transitions=370284 multi_pending_states=3741 starts=14140 acks=14140' | diff -u - "$RUNNER_TEMP/cleanup-many-oracle.out"
+          cat "$RUNNER_TEMP/cleanup-many-oracle.out"
           test -z "$(git status --porcelain)"
