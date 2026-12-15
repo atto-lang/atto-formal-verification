@@ -5,6 +5,7 @@ on:
       - 'models/ConcurrencyProgressRank.smt2'
       - 'models/ConcurrencyProgressRank.md'
       - 'models/concurrency-producer-fixedpoint-v1.mjs'
+      - 'models/concurrency-capacity-progress-v1.mjs'
       - '.github/workflows/concurrency-progress-rank.yml'
 permissions:
   contents: read
@@ -51,4 +52,13 @@ jobs:
           timeout 60s node "$src" > "$RUNNER_TEMP/producer.out"
           printf '%s\n' '{"scope":"MODEL_ONLY","models":2197,"directed":5,"negative":11}' | diff -u - "$RUNNER_TEMP/producer.out"
           cat "$RUNNER_TEMP/producer.out"
+          test -z "$(git status --porcelain)"
+      - name: Replay bounded capacity and settlement oracle
+        run: |
+          set -euo pipefail
+          src=models/concurrency-capacity-progress-v1.mjs
+          test "$(git hash-object --no-filters "$src")" = 614e58d39766c580d449f876c915877cf16ef1bd
+          timeout 90s node "$src" > "$RUNNER_TEMP/capacity.out"
+          printf '%s\n' '{"scope":"MODEL_ONLY","models":6912,"comparisons":13824,"acyclic":2700,"states":104418,"transitions":127548,"unorderedTraps":1761,"directed":3}' | diff -u - "$RUNNER_TEMP/capacity.out"
+          cat "$RUNNER_TEMP/capacity.out"
           test -z "$(git status --porcelain)"
