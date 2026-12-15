@@ -8,6 +8,7 @@ on:
       - 'smt/final-field-cleanup-refinement-v1.smt2'
       - 'smt/final-field-cleanup-pending-v1.smt2'
       - 'smt/final-field-cleanup-pending-many-v1.smt2'
+      - 'smt/final-field-cleanup-receipts-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - 'models/check_final_field_pending_many.py'
@@ -21,6 +22,7 @@ on:
       - 'smt/final-field-cleanup-refinement-v1.smt2'
       - 'smt/final-field-cleanup-pending-v1.smt2'
       - 'smt/final-field-cleanup-pending-many-v1.smt2'
+      - 'smt/final-field-cleanup-receipts-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - 'models/check_final_field_pending_many.py'
@@ -122,4 +124,13 @@ jobs:
           PYTHONOPTIMIZE=0 timeout 60s python3 models/check_final_field_pending_many.py > "$RUNNER_TEMP/cleanup-many-oracle.out"
           printf '%s\n' 'TOTAL states=13818 transitions=370284 multi_pending_states=3741 starts=14140 acks=14140' | diff -u - "$RUNNER_TEMP/cleanup-many-oracle.out"
           cat "$RUNNER_TEMP/cleanup-many-oracle.out"
+          test -z "$(git status --porcelain)"
+      - name: Pending destructor receipt identity proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-receipts-v1.smt2)" = 112c6663bee50d6f6cdb45c1b3b7e996efda868f
+          timeout 60s z3 -smt2 smt/final-field-cleanup-receipts-v1.smt2 > "$RUNNER_TEMP/cleanup-receipts.out" 2> "$RUNNER_TEMP/cleanup-receipts.err"
+          test ! -s "$RUNNER_TEMP/cleanup-receipts.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-receipts.out"
+          cat "$RUNNER_TEMP/cleanup-receipts.out"
           test -z "$(git status --porcelain)"
