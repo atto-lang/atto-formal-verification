@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'models/ConcurrencyProgressRank.smt2'
+      - 'models/CapacityProgressInduction.smt2'
       - 'models/ConcurrencyProgressRank.md'
       - 'models/concurrency-producer-fixedpoint-v1.mjs'
       - 'models/concurrency-capacity-progress-v1.mjs'
@@ -61,4 +62,14 @@ jobs:
           timeout 90s node "$src" > "$RUNNER_TEMP/capacity.out"
           printf '%s\n' '{"scope":"MODEL_ONLY","models":6912,"comparisons":13824,"acyclic":2700,"states":104418,"transitions":127548,"unorderedTraps":1761,"directed":3}' | diff -u - "$RUNNER_TEMP/capacity.out"
           cat "$RUNNER_TEMP/capacity.out"
+          test -z "$(git status --porcelain)"
+      - name: Replay atomic capacity induction obligations
+        run: |
+          set -euo pipefail
+          model=models/CapacityProgressInduction.smt2
+          test "$(git hash-object --no-filters "$model")" = 14625fda2dcfc65c23638ad66dfaea5c388fd970
+          timeout 60s z3 -smt2 "$model" > "$RUNNER_TEMP/capacity-induction.out" 2> "$RUNNER_TEMP/capacity-induction.err"
+          test ! -s "$RUNNER_TEMP/capacity-induction.err"
+          printf '%s\n' ACQUIRE_PRESERVES_CAPACITY unsat RELEASE_PRESERVES_CAPACITY unsat HOLDING_CAN_SETTLE unsat HOLD_WITHOUT_PREREQUISITES_MUTANT sat MINIMAL_UNFINISHED_HAS_NO_UNFINISHED_PREDECESSOR unsat FREE_CAPACITY_ADMITS_FEASIBLE_BUNDLE unsat INFEASIBLE_BUNDLE_MUTANT sat PHASE_STEP_DECREASES_REMAINING_RANK unsat SETTLEMENT_BOUND_INDUCTIVE_STEP unsat STUTTER_MUTANT sat | diff -u - "$RUNNER_TEMP/capacity-induction.out"
+          cat "$RUNNER_TEMP/capacity-induction.out"
           test -z "$(git status --porcelain)"
