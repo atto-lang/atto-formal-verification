@@ -3,12 +3,14 @@ on:
   pull_request:
     paths:
       - 'smt/final-field-cleanup-steps-v1.smt2'
+      - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   push:
     branches: [main]
     paths:
       - 'smt/final-field-cleanup-steps-v1.smt2'
+      - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   workflow_dispatch:
@@ -47,3 +49,13 @@ jobs:
           PYTHONOPTIMIZE=0 timeout 60s python3 models/check_final_field_cleanup_steps.py | tee "$RUNNER_TEMP/cleanup-oracle.out"
           printf '%s\n' 'reachable states=18 transitions=126 successful_drop_edges=6' 'weakened guard witnesses=early_finish:5,duplicate_drop:6,early_publish:3' 'cleanup enabled-progress control passed; no scheduler fairness claim' | diff -u - "$RUNNER_TEMP/cleanup-oracle.out"
           test -z "$(git status --porcelain)"
+      - name: Arbitrary field count cardinality proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-counts-v1.smt2)" = 699ecb4fbb8344e62ee3217eff44995688dab876
+          timeout 60s z3 -smt2 smt/final-field-cleanup-counts-v1.smt2 > "$RUNNER_TEMP/cleanup-counts.out" 2> "$RUNNER_TEMP/cleanup-counts.err"
+          test ! -s "$RUNNER_TEMP/cleanup-counts.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-counts.out"
+          cat "$RUNNER_TEMP/cleanup-counts.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY: arbitrary field count, cardinality obligations=10 weakened_guard_witnesses=3 positive_controls=3; field identity assumed'
