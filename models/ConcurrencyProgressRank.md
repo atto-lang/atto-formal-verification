@@ -1,0 +1,50 @@
+# Concurrency progress rank certificates v1
+
+**Evidence: MODEL_ONLY.** This independent model supports the explicit concurrency/progress design in [atto-spec #732](https://github.com/atto-lang/atto-spec/pull/732) and complements the [bounded closed-trap oracle](https://github.com/atto-lang/atto-platform-conformance/pull/2281). It is neither a compiler fact extractor nor a verified runtime implementation.
+
+## Proof obligations
+
+1. For a finite represented mandatory wait graph, assign each resource incarnation an integer rank. Every represented edge must strictly increase the rank. Induct on path length: one edge increases rank; appending an edge preserves strict increase by transitivity (WAIT_PATH_STEP). A nonempty closed path would require a rank strictly smaller than itself (WAIT_CYCLE_IMPOSSIBLE). This rules out cycles of represented mandatory dependencies for any finite path length; it does not rule out an absent producer, an externally stalled producer, capacity exhaustion, or omitted edges. The tie mutation demonstrates why non-strict inequalities do not suffice.
+2. For an interval of nonproductive internal work, assume a nonnegative integer rank, initialized to at most the budget, and strictly decreasing on every transition in the interval. With steps initially zero, the invariant rank + steps <= budget holds initially. PROGRESS_INDUCTIVE_STEP proves preservation; PROGRESS_BUDGET_BOUND proves the count cannot exceed budget. A non-strict step at rank zero is satisfiable. The argument does not prove useful success, scheduling fairness, or eventual completion of individual steps. Repeated episodes require a separate productivity contract and fairness assumptions.
+3. Producer possibility for OR waits is a monotone least fixed point seeded with false, not an arbitrary satisfying fixed point. In a two-node pure circular dependency the arbitrary fixed point may assert both producers are available without any initial producer. Two rounds of least iteration reject that conclusion. With an independent eligible source, two rounds establish possible completion for both nodes. This is may-settle evidence for a two-node abstraction, not must-settle or a general algorithm for capacities, AND waits, select cancellation, failures, or resource lifetimes.
+
+## Reproduce
+
+Run from the repository root:
+
+```sh
+z3 -smt2 models/ConcurrencyProgressRank.smt2
+```
+
+Require the exact ordered label/status pairs, no unknown or solver errors:
+
+```text
+WAIT_PATH_STEP
+unsat
+WAIT_CYCLE_IMPOSSIBLE
+unsat
+WAIT_TIE_MUTANT
+sat
+PROGRESS_INDUCTIVE_STEP
+unsat
+PROGRESS_BUDGET_BOUND
+unsat
+PROGRESS_STUTTER_MUTANT
+sat
+CIRCULAR_FIXED_POINT_MUTANT
+sat
+LEAST_CLOSED_CYCLE
+unsat
+LEAST_EXTERNAL_ALTERNATIVE
+unsat
+ACYCLIC_MISSING_PRODUCER_CONTROL
+sat
+```
+
+Local libZ3 4.13.3.0 executed the exact model bytes (Git blob 35d5ef6d435e75055e548fc861bb8e511f80fc7d): six UNSAT obligations and four SAT controls. The general path/step conclusions use the stated mathematical inductions; the solver discharges the local arithmetic steps, not an independently mechanized induction theorem.
+
+## Refinement gates
+
+All compiler backends remain NOT_EXECUTED for this model. To claim a certificate for source code, independently check typed CFG/MIR completeness, resource generation and alias identity, effects across closures and virtual calls, bounded queues and scheduler capacity, cancellation and physical retirement, and artifact preservation. Validate compiler-derived edges and ranks, not self-reported flags. Reject a missing or unknown fact, and distinguish a rejected certification from an invalid source program when the stronger profile is optional.
+
+No source transfer outside the source repository is needed.
