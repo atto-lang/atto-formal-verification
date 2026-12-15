@@ -71,3 +71,10 @@ jobs:
           cat "$RUNNER_TEMP/cleanup-identity.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY: symbolic field identity obligations=10 weakened_guard_witnesses=3 positive_controls=3'
+      - name: Exhaustive bounded field identity to cardinality refinement
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters models/check_final_field_identity_count_refinement.py)" = 00075bf22b7ff5725989f5991e45f484773f111c
+          PYTHONOPTIMIZE=0 timeout 60s python3 models/check_final_field_identity_count_refinement.py | tee "$RUNNER_TEMP/cleanup-refinement.out"
+          test "$(tail -n 1 "$RUNNER_TEMP/cleanup-refinement.out")" = 'TOTAL states=10872 transitions=238144 drops=24604 finishes=511 identity_denials=150905'
+          test -z "$(git status --porcelain)"
