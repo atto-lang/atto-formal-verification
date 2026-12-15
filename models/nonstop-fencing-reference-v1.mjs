@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Bounded reference oracle, not a Raft implementation or an unbounded proof.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { verifyBoundAuthority } from "./nonstop-committed-authority-v2.mjs";
 const MEMBERS = ["n1", "n2", "n3"], QUORUM = 2;
+const dense = xs => Array.isArray(xs) && Array.from({length:xs.length},(_,i)=>Object.hasOwn(xs,i)).every(Boolean);
 const unique = (xs, key) => new Set(xs.map(x => x[key])).size === xs.length;
 const vote = (voter, candidate="n1", term=1, persisted=true, fresh=true) => ({voter,candidate,term,persisted,fresh});
 const ack = (replica, term=1, index=1, durable=true, prefixDigest=`prefix:${term}:${index}`) => ({replica,term,index,durable,prefixDigest});
-const payloadHash = payload => "sha256:"+createHash("sha256").update(payload,"utf8").digest("hex");
 export function electionOK(c, leader, term) {
-  if (!c || !Array.isArray(c.votes) || !MEMBERS.includes(leader) ||
+  if (!c || !dense(c.votes) || !MEMBERS.includes(leader) ||
       !Number.isSafeInteger(term) || term < 1) return false;
   if (c.votes.some(v => !v || !MEMBERS.includes(v.voter) || !MEMBERS.includes(v.candidate) ||
       !Number.isSafeInteger(v.term) || v.term < 1 ||
@@ -18,7 +18,7 @@ export function electionOK(c, leader, term) {
     v.persisted===true && v.fresh===true).length >= QUORUM;
 }
 export function leadersFromVoteJournal(journal, term) {
-  if (!Array.isArray(journal) || !Number.isSafeInteger(term) || term < 1) return [];
+  if (!dense(journal) || !Number.isSafeInteger(term) || term < 1) return [];
   if (journal.some(v => !v || !MEMBERS.includes(v.voter) || !MEMBERS.includes(v.candidate) ||
       !Number.isSafeInteger(v.term) || v.term < 1 ||
       typeof v.persisted !== "boolean" || typeof v.fresh !== "boolean")) return [];
@@ -30,7 +30,7 @@ export function leadersFromVoteJournal(journal, term) {
     v.persisted===true && v.fresh===true).length >= QUORUM);
 }
 export function commitOK(c, election, leader, term, index, prefixDigest) {
-  if (!electionOK(election,leader,term) || !c || !Array.isArray(c.acks) ||
+  if (!electionOK(election,leader,term) || !c || !dense(c.acks) ||
       !Number.isSafeInteger(index) || index < 1 || typeof prefixDigest!=="string" || prefixDigest.length===0) return false;
   if (c.acks.some(a => !a || !MEMBERS.includes(a.replica) ||
       !Number.isSafeInteger(a.term) || a.term < 1 ||
@@ -40,15 +40,16 @@ export function commitOK(c, election, leader, term, index, prefixDigest) {
   return c.acks.filter(a => a.term===term && a.index>=index && a.prefixDigest===prefixDigest && a.durable===true).length >= QUORUM;
 }
 export function jointQuorumOK(acks, oldMembers, newMembers, term, index, prefixDigest) {
-  const validMembers = xs => Array.isArray(xs) && xs.length > 0 &&
+  const validMembers = xs => dense(xs) && xs.length > 0 &&
     xs.every(x => typeof x === "string" && x.length > 0) && new Set(xs).size === xs.length;
-  if (!Array.isArray(acks) || !validMembers(oldMembers) || !validMembers(newMembers) ||
+  if (!dense(acks) || !validMembers(oldMembers) || !validMembers(newMembers) ||
       !Number.isSafeInteger(term) || term<1 || !Number.isSafeInteger(index) || index<1 ||
-      typeof prefixDigest!=="string" || prefixDigest.length===0 || !unique(acks,"replica")) return false;
-  if (acks.some(a => !a || typeof a.replica !== "string" ||
+      typeof prefixDigest!=="string" || prefixDigest.length===0) return false;
+  if (acks.some(a => !a || (!oldMembers.includes(a.replica) && !newMembers.includes(a.replica)) ||
       !Number.isSafeInteger(a.term) || a.term < 1 ||
       !Number.isSafeInteger(a.index) || a.index < 1 ||
       typeof a.durable !== "boolean" || typeof a.prefixDigest!=="string" || a.prefixDigest.length===0)) return false;
+  if (!unique(acks,"replica")) return false;
   const valid=acks.filter(a=>a.durable===true && a.term===term && a.index>=index && a.prefixDigest===prefixDigest);
   const oldNeed=Math.floor(oldMembers.length/2)+1, newNeed=Math.floor(newMembers.length/2)+1;
   return valid.filter(a=>oldMembers.includes(a.replica)).length>=oldNeed &&
@@ -59,31 +60,13 @@ export function recoverCommitted(log, commitIndex) {
   let priorTerm=0;
   for(let i=0;i<commitIndex;i++) {
     const entry=log[i];
-    if (!entry || entry.index!==i+1 || !Number.isSafeInteger(entry.term) || entry.term<priorTerm || entry.term<1 || !Array.isArray(entry.durableReplicas) || new Set(entry.durableReplicas).size!==entry.durableReplicas.length || entry.durableReplicas.some(n=>!MEMBERS.includes(n)) || entry.durableReplicas.length<QUORUM) return null;
+    if (!entry || entry.index!==i+1 || !Number.isSafeInteger(entry.term) || entry.term<priorTerm || entry.term<1 || !dense(entry.durableReplicas) || new Set(entry.durableReplicas).size!==entry.durableReplicas.length || entry.durableReplicas.some(n=>!MEMBERS.includes(n)) || entry.durableReplicas.length<QUORUM) return null;
     priorTerm=entry.term;
   }
   return log.slice(0,commitIndex);
 }
-// Raft term and actor ownership epoch are deliberately separate domains.
-export function advanceFence(sink, election, leader, term, ownershipEpoch) {
-  if (!electionOK(election,leader,term)) return false;
-  if (!sink || !Number.isSafeInteger(sink.epoch) || sink.epoch < 0 ||
-      !Number.isSafeInteger(ownershipEpoch) || ownershipEpoch <= sink.epoch) return false;
-  sink.epoch=ownershipEpoch; sink.owner=leader; return true;
-}
-export function effect(sink, election, certificate, leader, term, ownershipEpoch, index, prefixDigest, cmd, ledger) {
-  if (!sink || sink.epoch!==ownershipEpoch || sink.owner!==leader) return {ok:false,why:"stale-fence"};
-  if (!commitOK(certificate,election,leader,term,index,prefixDigest)) return {ok:false,why:"no-durable-quorum"};
-  const identity=["tenant","cluster","namespace","actor","incarnation","id"];
-  const fields=[...identity,"hash"];
-  if (!cmd || typeof cmd!=="object" || Array.isArray(cmd) ||
-      !fields.every(k=>k in cmd && typeof cmd[k]==="string" && cmd[k].length>0) ||
-      typeof cmd.payload!=="string" || !(ledger instanceof Map)) return {ok:false,why:"bad-command"};
-  if (cmd.hash!==payloadHash(cmd.payload)) return {ok:false,why:"bad-payload-hash"};
-  const key=JSON.stringify(identity.map(k=>cmd[k])), old=ledger.get(key);
-  if (old) return old.hash===cmd.hash ? {ok:true,duplicate:true,result:old.result} : {ok:false,why:"id-payload-conflict"};
-  ledger.set(key,{hash:cmd.hash,result:cmd.result}); return {ok:true,duplicate:false,result:cmd.result};
-}
+// Legacy unbound advanceFence/effect APIs removed: use the committed-authority v2 reference.
+// recoverCommitted above is a structural witness only; it does not authenticate a prefix.
 export function run() {
   let elections=0, commits=0, fences=0, effects=0, mutants=0, competingLeaderCases=0, jointCases=0, recoveryCases=0;
   const choices=[id=>null,id=>vote(id),id=>vote(id,"n2"),id=>vote(id,"n1",2),id=>vote(id,"n1",1,false),id=>vote(id,"n1",1,true,false)];
@@ -142,31 +125,20 @@ export function run() {
   assert.equal(commitOK({acks:[ack("n1",1,1,true,"wrong-prefix"),ack("n2",1,1,true,"wrong-prefix")]},election,"n1",1,1,"prefix:1:1"),false,"quorum acknowledgements must certify the expected prefix digest");
   assert.equal(commitOK({acks:[ack("n1",1,1,true,"prefix:1:1"),ack("n2",2,1,true,"prefix:1:1")]},election,"n1",1,1,"prefix:1:1"),false,"acknowledgements from another Raft term cannot count");
   assert.equal(duplicateAcks.acks.length>=2,true); mutants++;
-  for(let current=1;current<=4;current++) for(let next=1;next<=5;next++) {
-    const sink={epoch:current,owner:"n1"}, cert={votes:[vote("n1","n2",2),vote("n2","n2",2)]};
-    assert.equal(advanceFence(sink,cert,"n2",2,next),next>current); fences++;
-    if(next<current) mutants++;
-  }
-  const sink={epoch:1,owner:"n1"}, cert={acks:[ack("n1"),ack("n2")]}, ledger=new Map();
-  const cmd={tenant:"t1",cluster:"cluster-a",namespace:"payments",actor:"account",incarnation:"i1",id:"c1",payload:"debit:42",hash:payloadHash("debit:42"),result:"receipt"};
-  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",cmd,ledger),{ok:true,duplicate:false,result:"receipt"});
-  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",cmd,ledger),{ok:true,duplicate:true,result:"receipt"});
-  effects++; mutants++;
-  assert.equal(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",{...cmd,payload:"credit:99",hash:payloadHash("credit:99")},ledger).why,"id-payload-conflict");
-  assert.equal(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",{...cmd,payload:"forged:99"},ledger).why,"bad-payload-hash","stale hash cannot authorize changed payload");
-  effects++;
-  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",{...cmd,namespace:"orders"},ledger),{ok:true,duplicate:false,result:"receipt"},"same request ID in another namespace must not collide");
-  effects++;
-  assert.deepEqual(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",{...cmd,cluster:"cluster-b"},ledger),{ok:true,duplicate:false,result:"receipt"},"same request ID in another cluster must not collide");
-  effects++;
-  assert.equal(effect(sink,election,cert,"n2",2,2,1,"prefix:1:1",cmd,ledger).why,"stale-fence");
-  effects++;
-  assert.equal(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",42,ledger).why,"bad-command","non-object payload rejected");
-  effects++;
-  assert.equal(effect(sink,election,cert,"n1",1,1,1,"prefix:1:1",cmd,{}).why,"bad-command","non-Map dedup ledger rejected");
-  effects++;
-  assert.equal(effect(sink,election,{acks:[ack("n1")]},"n1",1,1,1,"prefix:1:1",{...cmd,id:"c2"},ledger).why,"no-durable-quorum");
-  effects++;
+  assert.equal(jointQuorumOK([null,ack("n2",2,7,true),ack("n3",2,7,true)],oldGroup,newGroup,2,7,"prefix:2:7"),false,"malformed joint acknowledgement rejected"); jointCases++;
+  assert.equal(jointQuorumOK([ack("n2",2,7,true),ack("n3",2,7,true),ack("outsider",2,7,true)],oldGroup,newGroup,2,7,"prefix:2:7"),false,"foreign joint acknowledgement rejected"); jointCases++;
+  const sparseVotes=[vote("n1"),vote("n2"),vote("n3")]; delete sparseVotes[2];
+  assert.equal(electionOK({votes:sparseVotes},"n1",1),false); elections++;
+  assert.deepEqual(leadersFromVoteJournal(sparseVotes,1),[]); competingLeaderCases++;
+  const sparseAcks=[ack("n1",2,7,true),ack("n2",2,7,true),ack("n3",2,7,true)]; delete sparseAcks[0];
+  assert.equal(jointQuorumOK(sparseAcks,oldGroup,newGroup,2,7,"prefix:2:7"),false); jointCases++;
+  const sparseMembers=["n1","n2","n3"]; delete sparseMembers[2];
+  assert.equal(jointQuorumOK([ack("n2",2,7,true),ack("n3",2,7,true)],sparseMembers,newGroup,2,7,"prefix:2:7"),false); jointCases++;
+  const sparseReplicas=["n1"]; sparseReplicas.length=2;
+  assert.equal(recoverCommitted([{index:1,term:1,durableReplicas:sparseReplicas}],1),null); recoveryCases++;
+  const authority=verifyBoundAuthority();
+  assert.equal(authority.status,"PASS");
+  effects=authority.checks;
   const report={status:"PASS",electionCases:elections,competingLeaderCases,jointMembershipCases:jointCases,recoveryCases,commitCases:commits,fenceCases:fences,effectCases:effects,negativeMutationWitnesses:mutants,total:elections+competingLeaderCases+commits+jointCases+recoveryCases+fences+effects};
   console.log(JSON.stringify(report)); console.log("PASS: finite reference checks only; runtime and unbounded consensus proof remain NOT_ESTABLISHED.");
   return report;
