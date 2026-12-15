@@ -5,6 +5,7 @@ on:
       - 'smt/final-field-cleanup-steps-v1.smt2'
       - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'smt/final-field-cleanup-identity-v1.smt2'
+      - 'smt/final-field-cleanup-refinement-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
@@ -14,6 +15,7 @@ on:
       - 'smt/final-field-cleanup-steps-v1.smt2'
       - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'smt/final-field-cleanup-identity-v1.smt2'
+      - 'smt/final-field-cleanup-refinement-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
@@ -79,4 +81,13 @@ jobs:
           test "$(git hash-object --no-filters models/check_final_field_identity_count_refinement.py)" = 00075bf22b7ff5725989f5991e45f484773f111c
           PYTHONOPTIMIZE=0 timeout 60s python3 models/check_final_field_identity_count_refinement.py | tee "$RUNNER_TEMP/cleanup-refinement.out"
           test "$(tail -n 1 "$RUNNER_TEMP/cleanup-refinement.out")" = 'TOTAL states=10872 transitions=238144 drops=24604 finishes=511 identity_denials=150905'
+          test -z "$(git status --porcelain)"
+      - name: Parametric identity to cardinality induction obligations
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-refinement-v1.smt2)" = 66f25a82fafd785e07e3cb0a5518120dc2591b57
+          timeout 60s z3 -smt2 smt/final-field-cleanup-refinement-v1.smt2 > "$RUNNER_TEMP/cleanup-induction.out" 2> "$RUNNER_TEMP/cleanup-induction.err"
+          test ! -s "$RUNNER_TEMP/cleanup-induction.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-induction.out"
+          cat "$RUNNER_TEMP/cleanup-induction.out"
           test -z "$(git status --porcelain)"
