@@ -6,6 +6,7 @@ on:
       - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
+      - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   push:
     branches: [main]
@@ -14,6 +15,7 @@ on:
       - 'smt/final-field-cleanup-counts-v1.smt2'
       - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
+      - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   workflow_dispatch:
 permissions:
