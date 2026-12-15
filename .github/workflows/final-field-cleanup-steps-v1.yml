@@ -7,6 +7,7 @@ on:
       - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'smt/final-field-cleanup-refinement-v1.smt2'
       - 'smt/final-field-cleanup-pending-v1.smt2'
+      - 'smt/final-field-cleanup-pending-many-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
@@ -18,6 +19,7 @@ on:
       - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'smt/final-field-cleanup-refinement-v1.smt2'
       - 'smt/final-field-cleanup-pending-v1.smt2'
+      - 'smt/final-field-cleanup-pending-many-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - 'models/check_final_field_identity_count_refinement.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
@@ -101,4 +103,13 @@ jobs:
           test ! -s "$RUNNER_TEMP/cleanup-pending.err"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-pending.out"
           cat "$RUNNER_TEMP/cleanup-pending.out"
+          test -z "$(git status --porcelain)"
+      - name: Multiple pending destructor cardinality proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-pending-many-v1.smt2)" = 05761f9f84e5d0162ac9653f90973c2e3421c61c
+          timeout 60s z3 -smt2 smt/final-field-cleanup-pending-many-v1.smt2 > "$RUNNER_TEMP/cleanup-many.out" 2> "$RUNNER_TEMP/cleanup-many.err"
+          test ! -s "$RUNNER_TEMP/cleanup-many.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-many.out"
+          cat "$RUNNER_TEMP/cleanup-many.out"
           test -z "$(git status --porcelain)"
