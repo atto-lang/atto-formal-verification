@@ -1,0 +1,48 @@
+; MODEL_ONLY: serialized reservation, private allocation, cancellation observation,
+; disposal and publication. A token is per invocation, not a reusable owner flag.
+(set-logic QF_BV)
+(declare-const generation (_ BitVec 64))
+(declare-const request (_ BitVec 64))
+(declare-const owner (_ BitVec 64))
+(declare-const domain (_ BitVec 64))
+(declare-const phase (_ BitVec 3)) ; reclaimed=0, preparing=1, ready=2, disposing=3, open=4
+(declare-const buffers (_ BitVec 2))
+(declare-const op (_ BitVec 3)) ; reserve, allocation-ok, allocation-fail, commit, discard, dispose, fence/reclaim abstraction
+(declare-const stopped Bool)
+(define-fun max () (_ BitVec 64) #xffffffffffffffff)
+(assert (and (distinct generation #x0000000000000000) (distinct domain #x0000000000000000) (bvule phase #b100) (bvule op #b110)))
+(assert (= buffers (ite (or (= phase #b010) (= phase #b011) (= phase #b100)) #b01 #b00)))
+(define-fun exact () Bool (and (= request generation) (= owner domain)))
+(define-fun reserve () Bool (and (= op #b000) (= phase #b000) exact (distinct generation max) (not stopped)))
+(define-fun prepared () Bool (and (= op #b001) (= phase #b001)))
+(define-fun failed () Bool (and (= op #b010) (= phase #b001)))
+(define-fun publish () Bool (and (= op #b011) (= phase #b010) exact (distinct generation max) (not stopped)))
+(define-fun discard () Bool (and (= op #b100) (= phase #b010) (or stopped (not exact) (= generation max))))
+(define-fun disposed () Bool (and (= op #b101) (= phase #b011)))
+; This final transition abstracts a fully qualified fence/drain/reclaim, not proven here.
+(define-fun retired () Bool (and (= op #b110) (= phase #b100) exact))
+(define-fun accepted () Bool (or reserve prepared failed publish discard disposed retired))
+(define-fun ng () (_ BitVec 64) (ite publish (bvadd generation #x0000000000000001) generation))
+(define-fun np () (_ BitVec 3) (ite reserve #b001 (ite prepared #b010 (ite failed #b000 (ite publish #b100 (ite discard #b011 (ite (or disposed retired) #b000 phase)))))))
+(define-fun nb () (_ BitVec 2) (ite prepared (bvadd buffers #b01) (ite (or disposed retired) (bvsub buffers #b01) buffers)))
+; Eleven one-step induction obligations.
+(push)(assert (bvugt nb #b01))(check-sat)(pop)
+(push)(assert (distinct nb (ite (or (= np #b010) (= np #b011) (= np #b100)) #b01 #b00)))(check-sat)(pop)
+(push)(assert (and reserve (distinct phase #b000)))(check-sat)(pop)
+(push)(assert (and reserve stopped))(check-sat)(pop)
+(push)(assert (and publish stopped))(check-sat)(pop)
+(push)(assert (and (= phase #b011) (not disposed) (distinct np #b011)))(check-sat)(pop)
+(push)(assert (and failed (or (distinct np #b000) (distinct nb #b00) (distinct ng generation))))(check-sat)(pop)
+(push)(assert (and (not accepted) (or (distinct np phase) (distinct nb buffers) (distinct ng generation))))(check-sat)(pop)
+(push)(assert (and publish (not exact)))(check-sat)(pop)
+(push)(assert (or (bvult ng generation) (= ng #x0000000000000000)))(check-sat)(pop)
+(push)(assert (and (= generation max) (or reserve publish)))(check-sat)(pop)
+; Four defective guard controls (reachable state shapes).
+(push)(assert (and (= op #b000) (= phase #b001) exact (not stopped) (distinct generation max) (not reserve)))(check-sat)(pop)
+(push)(assert (and (= op #b000) (= phase #b000) exact stopped (distinct generation max) (not reserve)))(check-sat)(pop)
+(push)(assert (and (= op #b011) (= phase #b010) exact stopped (distinct generation max) (not publish)))(check-sat)(pop)
+(push)(assert (and (= phase #b011) (= op #b000) exact (not stopped) (distinct generation max) (not reserve)))(check-sat)(pop)
+; Three positive controls.
+(push)(assert reserve)(check-sat)(pop)
+(push)(assert (and publish (= ng max)))(check-sat)(pop)
+(push)(assert disposed)(check-sat)(pop)
