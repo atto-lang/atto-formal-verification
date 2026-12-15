@@ -1,0 +1,40 @@
+name: Final-field incremental cleanup steps (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'smt/final-field-cleanup-steps-v1.smt2'
+      - '.github/workflows/final-field-cleanup-steps-v1.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'smt/final-field-cleanup-steps-v1.smt2'
+      - '.github/workflows/final-field-cleanup-steps-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Replay exact cleanup model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters smt/final-field-cleanup-steps-v1.smt2)" = 71a9d9ac3d135af07ba9f8235b446e8834f9715e
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 -smt2 smt/final-field-cleanup-steps-v1.smt2 > "$RUNNER_TEMP/cleanup.out" 2> "$RUNNER_TEMP/cleanup.err"
+          test ! -s "$RUNNER_TEMP/cleanup.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup.out"
+          cat "$RUNNER_TEMP/cleanup.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY: obligations=8 weakened_guard_witnesses=3 positive_controls=3'
