@@ -4,6 +4,7 @@ on:
     paths:
       - 'smt/final-field-cleanup-steps-v1.smt2'
       - 'smt/final-field-cleanup-counts-v1.smt2'
+      - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   push:
@@ -11,6 +12,7 @@ on:
     paths:
       - 'smt/final-field-cleanup-steps-v1.smt2'
       - 'smt/final-field-cleanup-counts-v1.smt2'
+      - 'smt/final-field-cleanup-identity-v1.smt2'
       - 'models/check_final_field_cleanup_steps.py'
       - '.github/workflows/final-field-cleanup-steps-v1.yml'
   workflow_dispatch:
@@ -59,3 +61,13 @@ jobs:
           cat "$RUNNER_TEMP/cleanup-counts.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY: arbitrary field count, cardinality obligations=10 weakened_guard_witnesses=3 positive_controls=3; field identity assumed'
+      - name: Arbitrary field identity proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters smt/final-field-cleanup-identity-v1.smt2)" = 2b7f891ee3be023c04b38953adbc76d95ef17aeb
+          timeout 60s z3 -smt2 smt/final-field-cleanup-identity-v1.smt2 > "$RUNNER_TEMP/cleanup-identity.out" 2> "$RUNNER_TEMP/cleanup-identity.err"
+          test ! -s "$RUNNER_TEMP/cleanup-identity.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/cleanup-identity.out"
+          cat "$RUNNER_TEMP/cleanup-identity.out"
+          test -z "$(git status --porcelain)"
+          echo 'MODEL_ONLY: symbolic field identity obligations=10 weakened_guard_witnesses=3 positive_controls=3'
