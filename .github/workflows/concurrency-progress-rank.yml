@@ -4,6 +4,7 @@ on:
     paths:
       - 'models/ConcurrencyProgressRank.smt2'
       - 'models/ConcurrencyProgressRank.md'
+      - 'models/concurrency-producer-fixedpoint-v1.mjs'
       - '.github/workflows/concurrency-progress-rank.yml'
 permissions:
   contents: read
@@ -41,3 +42,13 @@ jobs:
           cat "$RUNNER_TEMP/progress.out"
           test -z "$(git status --porcelain)"
           echo 'MODEL_ONLY obligations=6 controls=4'
+      - name: Cross-check finite AND/OR producer rules
+        run: |
+          set -euo pipefail
+          src=models/concurrency-producer-fixedpoint-v1.mjs
+          test "$(git hash-object --no-filters "$src")" = f9daad040022db1fb587659faa3904c68f8e4907
+          node --version
+          timeout 60s node "$src" > "$RUNNER_TEMP/producer.out"
+          printf '%s\n' '{"scope":"MODEL_ONLY","models":2197,"directed":5,"negative":11}' | diff -u - "$RUNNER_TEMP/producer.out"
+          cat "$RUNNER_TEMP/producer.out"
+          test -z "$(git status --porcelain)"
