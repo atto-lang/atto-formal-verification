@@ -1,0 +1,47 @@
+; MODEL_ONLY: compare two independently expressed signed narrowing guards.
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const lo (_ BitVec 32))
+(declare-const hi (_ BitVec 32))
+(define-fun narrowed () (_ BitVec 32) ((_ extract 31 0) x))
+(define-fun wide-lo () (_ BitVec 64) ((_ sign_extend 32) lo))
+(define-fun wide-hi () (_ BitVec 64) ((_ sign_extend 32) hi))
+(define-fun valid () Bool (bvsle lo hi))
+(define-fun spec () Bool (and valid (bvsle wide-lo x) (bvsle x wide-hi)))
+(define-fun impl () Bool (and valid (= x ((_ sign_extend 32) narrowed)) (bvsle lo narrowed) (bvsle narrowed hi)))
+; Equivalence of a wide-domain guard and a narrow-domain guard plus roundtrip.
+(push)
+(assert (xor spec impl))
+(check-sat)
+(pop)
+; Every accepted result sign-extends to the original and meets signed endpoints.
+(push)
+(assert spec)
+(assert (not (and (= x ((_ sign_extend 32) narrowed)) (bvsle lo narrowed) (bvsle narrowed hi))))
+(check-sat)
+(pop)
+; Mutant: compare the truncated result without checking roundtrip.
+(push)
+(assert (and valid (bvsle lo narrowed) (bvsle narrowed hi) (not spec)))
+(check-sat)
+(pop)
+; Mutant: unsigned endpoint comparisons disagree with signed semantics.
+(push)
+(assert (xor spec (and valid (bvule wide-lo x) (bvule x wide-hi))))
+(check-sat)
+(pop)
+; Mutant: zero-extend the narrowed result instead of sign extending it.
+(push)
+(assert (xor spec (and valid (= x ((_ zero_extend 32) narrowed)) (bvsle lo narrowed) (bvsle narrowed hi))))
+(check-sat)
+(pop)
+; Positive boundary: i32 minimum, singleton signed refinement.
+(push)
+(assert (and impl (= x #xffffffff80000000) (= lo #x80000000) (= hi lo)))
+(check-sat)
+(pop)
+; Positive boundary: i32 maximum, singleton signed refinement.
+(push)
+(assert (and impl (= x #x000000007fffffff) (= lo #x7fffffff) (= hi lo)))
+(check-sat)
+(pop)
