@@ -1,6 +1,6 @@
 # Specify proof obligations for actor recovery and vault publication
 
-Draft design · NOT_EXECUTED
+Draft design · Local finite accounting check executed · DR1–DR5 and guest runtime NOT_EXECUTED
 
 Model the [actor lifecycle](https://github.com/atto-lang/atto-spec/pull/940) and [vault revisions](https://github.com/atto-lang/atto-spec/pull/939) separately. The following arguments depend on atomic durable conditional writes, immutable pinned bytes, stable operation IDs and non-reused epochs. Each storage adapter must justify those assumptions.
 
