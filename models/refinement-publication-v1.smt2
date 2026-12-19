@@ -1,0 +1,58 @@
+; MODEL_ONLY: pure signed i32 interval admission followed by one versioned publication.
+; No claim about compiler code, concurrency linearization or normative diagnostic order.
+(set-logic QF_BV)
+(declare-const x (_ BitVec 64))
+(declare-const lo (_ BitVec 32))
+(declare-const hi (_ BitVec 32))
+(declare-const prior (_ BitVec 32))
+(declare-const version (_ BitVec 64))
+(define-fun narrow () (_ BitVec 32) ((_ extract 31 0) x))
+(define-fun fits () Bool (= x ((_ sign_extend 32) narrow)))
+(define-fun valid () Bool (bvsle lo hi))
+(define-fun in-range () Bool (and (bvsle lo narrow) (bvsle narrow hi)))
+(define-fun wide-range () Bool (and (bvsle ((_ sign_extend 32) lo) x) (bvsle x ((_ sign_extend 32) hi))))
+(define-fun room () Bool (distinct version #xffffffffffffffff))
+(define-fun admit () Bool (and valid fits in-range room))
+(define-fun alternate () Bool (and valid wide-range room))
+(define-fun next-value () (_ BitVec 32) (ite admit narrow prior))
+(define-fun next-version () (_ BitVec 64) (ite admit (bvadd version #x0000000000000001) version))
+; 1: wide-domain admission matches checked roundtrip and narrow-domain admission.
+(push)
+(assert (xor admit alternate))
+(check-sat)
+(pop)
+; 2: success publishes an exactly representable value, within the declared interval.
+(push)
+(assert (and admit (not (and (= x ((_ sign_extend 32) next-value)) (bvsle lo next-value) (bvsle next-value hi)))))
+(check-sat)
+(pop)
+; 3: successful publication strictly advances the unsigned generation.
+(push)
+(assert (and admit (not (bvugt next-version version))))
+(check-sat)
+(pop)
+; 4: rejection is observationally failure-atomic for the modeled pair.
+(push)
+(assert (and (not alternate) (or (distinct next-value prior) (distinct next-version version))))
+(check-sat)
+(pop)
+; Mutant: publish a narrowed value before validation.
+(push)
+(assert (and (not alternate) (distinct narrow prior)))
+(check-sat)
+(pop)
+; Mutant: allow generation rollover at exhaustion.
+(push)
+(assert (and valid fits in-range (not room) (bvult (bvadd version #x0000000000000001) version)))
+(check-sat)
+(pop)
+; Positive: last available version admits a signed minimum, then exhausts.
+(push)
+(assert (and admit (= version #xfffffffffffffffe) (= x #xffffffff80000000) (= lo #x80000000) (= hi lo) (= next-version #xffffffffffffffff)))
+(check-sat)
+(pop)
+; Positive: a fitting value is rejected when version is exhausted.
+(push)
+(assert (and valid fits in-range (not room) (not admit) (= next-value prior) (= next-version version)))
+(check-sat)
+(pop)
