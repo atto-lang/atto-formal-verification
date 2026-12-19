@@ -10,10 +10,10 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "failed line %d: %s\n", __LINE__, #c); abort(); } } while (0)
 enum phase { EMPTY, RESERVED, LIVE, RETIRING };
-enum defect { GOOD, SPLIT, STALE, EARLY, PIN, WRAP };
+enum defect { GOOD, SPLIT, STALE, EARLY, PIN, WRAP, REPIN };
 static enum defect mode;
-struct token { unsigned actor; uint64_t generation; };
-struct slot { enum phase phase; uint64_t generation; unsigned pins; };
+struct token { unsigned actor; uint64_t generation, pin_id; };
+struct slot { enum phase phase; uint64_t generation; unsigned pins; uint64_t pin_id; };
 static struct slot slots[2];
 static unsigned used;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -47,7 +47,7 @@ static int reserve(unsigned a, int observed_free, struct token *out) {
     if (ok) {
         ++s->generation;
         if (!s->generation) reject("generation-wrap");
-        *out=(struct token){a,s->generation};
+        *out=(struct token){a,s->generation,0};
         s->phase=RESERVED;
         ++used;
     }
@@ -56,19 +56,22 @@ static int reserve(unsigned a, int observed_free, struct token *out) {
     return ok;
 }
 enum action { PUBLISH, HOLD, RETIRE, UNPIN, RELEASE };
-static int step(struct token t, enum action op) {
+static int apply(struct token t, enum action op, struct token *receipt) {
+    if (t.actor>=2) return 0;
     enter();
     struct slot *s=&slots[t.actor];
     int changed=0;
     if (s->generation==t.generation || mode==STALE) {
         if (op==PUBLISH && s->phase==RESERVED) {
             s->phase=LIVE; changed=1;
-        } else if (op==HOLD && s->phase==LIVE && !s->pins) {
+        } else if (op==HOLD && s->phase==LIVE && !s->pins && s->pin_id!=UINT64_MAX && receipt) {
+            ++s->pin_id;
+            *receipt=(struct token){t.actor,t.generation,s->pin_id};
             s->pins=1; changed=1;
         } else if (op==RETIRE && (s->phase==RESERVED || s->phase==LIVE)) {
             s->phase=RETIRING; changed=1;
             if (mode==EARLY) --used;
-        } else if (op==UNPIN && s->pins) {
+        } else if (op==UNPIN && s->pins && (mode==REPIN || t.pin_id==s->pin_id)) {
             s->pins=0; changed=1;
         } else if (op==RELEASE && s->phase==RETIRING && (!s->pins || mode==PIN)) {
             s->phase=EMPTY; --used; changed=1;
@@ -77,6 +80,10 @@ static int step(struct token t, enum action op) {
     audit();
     leave();
     return changed;
+}
+
+static int step(struct token t, enum action op) {
+    return apply(t,op,NULL);
 }
 
 struct worker { unsigned id, rounds, wins, cleanups; struct token t; int won; };
@@ -94,7 +101,11 @@ static void *contend(void *arg) {
         if (w->won) {
             ++w->wins;
             CHECK(step(w->t,PUBLISH));
-            CHECK(step(w->t,HOLD));
+            struct token first;
+            CHECK(apply(w->t,HOLD,&first));
+            CHECK(step(first,UNPIN));
+            CHECK(apply(w->t,HOLD,&w->t));
+            if (step(first,UNPIN)) reject("stale-unpin");
         }
         meet();
         CHECK(w->won+other->won==1);
@@ -117,11 +128,11 @@ static void *contend(void *arg) {
 }
 
 int main(int argc, char **argv) {
-    const char *names[]={"good","split","stale","early","pin","wrap"};
+    const char *names[]={"good","split","stale","early","pin","wrap","repin"};
     CHECK(argc==2);
     unsigned m=0;
-    while (m<6 && strcmp(argv[1],names[m])) ++m;
-    CHECK(m<6);
+    while (m<7 && strcmp(argv[1],names[m])) ++m;
+    CHECK(m<7);
     mode=(enum defect)m;
     unsigned rounds=mode==GOOD?10000:1;
     CHECK(pthread_barrier_init(&gate,NULL,2)==0);
@@ -137,7 +148,7 @@ int main(int argc, char **argv) {
     CHECK(used==0);
 
     unsigned cycles=mode==GOOD?1000000:2;
-    struct token old={0,0},t;
+    struct token old={0,0,0},t;
     for (unsigned i=0;i<cycles;++i) {
         CHECK(reserve(0,1,&t));
         if (i%2==0) CHECK(step(t,PUBLISH)); // otherwise cancel before publication
