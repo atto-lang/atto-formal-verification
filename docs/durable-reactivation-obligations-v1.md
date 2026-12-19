@@ -86,3 +86,32 @@ for(const f of ['skip0','skip3','skip5','early','move']) {
 Local Node.js v24.24.0 result from the block above — 6,130 reachable states, 35,946 accepted transitions and 12,006 rejected attempts. Five independent controls exposed actor, tenant and process overcommit, early refund and stale source accounting on transfer. Rejection is a self-loop by construction.
 
 This checks a sequential transition system with atomic operations and small integers. It assumes valid slot identity and successful reclamation on release. It does not prove concurrent linearizability, stale-token rejection, allocator rounding, eventual cleanup, crash durability, guest execution or process RSS. DR1–DR5 remain proof obligations. Next refine reserve and move into adversarial interleavings with generation reuse, partial failure and a pinned foreign reader.
+
+## Exercise competing admission and retirement with native threads
+
+[The C11 reference ledger](../models/actor-retirement-race-v1.c) complements [the atomic accounting models in #21](https://github.com/atto-lang/atto-formal-verification/pull/21). Two pthreads observe the same available unit at a barrier. Admission rechecks capacity inside a mutex. The winner pins, unpins and repins its allocation. A delayed callback carrying the first pin ID must fail. Both threads race to retire the winner. Only one changes phase. Both try to release while the second pin is held. The credit returns after the valid unpin and final release.
+
+Reproduce on Linux with GCC and a POSIX shell from the repository root.
+
+```sh
+set -eu
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+for flags in '-fsanitize=thread -no-pie' '-fsanitize=undefined -fno-sanitize-recover=all'
+do
+  gcc -std=c11 -Wall -Wextra -Werror -pedantic -O2 -pthread $flags \
+    models/actor-retirement-race-v1.c -o "$dir/test"
+  timeout 30 "$dir/test" good
+  for fault in split:shared-cap stale:stale-token early:early-refund pin:pinned-release wrap:generation-wrap repin:stale-unpin
+  do
+    code=0
+    msg=$(timeout 10 "$dir/test" "${fault%:*}" 2>&1) || code=$?
+    test "$code" = 42
+    test "$msg" = "counterexample ${fault#*:}"
+  done
+done
+```
+
+Local x86-64 Linux, GCC 14.2.0, source commit `5c50247da9fa3c7f2ecf151872c800ae19c34df9`. Each sanitizer build completed 10,000 contested rounds and a separate 1,000,000 serial reuse cycles with 999,999 obsolete releases rejected and zero outstanding credits. All six defective controls exited with their expected diagnostics in each build. Repeated sanitizer runs cover the same scenarios.
+
+This harness uses trusted internal tokens, one pin at a time, two fixed slots, one shared unit and a global mutex. It does not measure allocator bytes, prove all interleavings, test multiple simultaneous readers, exercise a distributed lease or establish guest conformance. The million serial iterations are ledger operations, not actor turns.
