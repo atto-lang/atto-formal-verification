@@ -57,3 +57,7 @@ Plan for refinement: connect guard variables to actual parser/dispatcher/ownersh
 
 
 Local execution: 16 UNSAT / 16 SAT control queries via libz3 and 28 states / 28 edges with a rejected late-commit mutation. Reproduce with python models/typed-ai/check_ai_model.py and python models/typed-ai/ai_lifecycle.py. These are host model checks.
+
+### Local exact-blob evidence
+
+Read back from PR #132 and compared with local executed Git blob identities: model bd2252d100cf07fde17068d71f16e428c8e0baab, solver runner 7e8d83b17b65b67db9b2adb1b6672f4c11e041e8, lifecycle model 27aca7306891fef0340f576a812e67e9b2811862. No hosted PR workflow was observed for the initial head. The checks establish abstract finite behavior only. No proof of code refinement.
