@@ -20,3 +20,13 @@ jobs:
         run: |
           git rev-parse HEAD
           java -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC -workers 2 -config Retirement.cfg Retirement.tla
+      - name: Require unsafe recycling counterexample
+        working-directory: models/zcp
+        run: |
+          set +e
+          java -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC -workers 2 -config RetirementUnsafe.cfg RetirementUnsafe.tla > "$RUNNER_TEMP/zcp-unsafe.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/zcp-unsafe.log"
+          test "$status" -ne 0
+          grep -Ei 'temporal propert.*violat|RecycleSafety.*violat' "$RUNNER_TEMP/zcp-unsafe.log"
