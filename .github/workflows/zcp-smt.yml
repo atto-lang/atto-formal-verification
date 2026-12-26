@@ -23,3 +23,5 @@ jobs:
           printf '%s\n' "$actual"
           expected="$(printf 'unsat\nunsat\nsat')"
           test "$actual" = "$expected"
+      - name: Check negative control
+        run: test "$(z3 models/zcp/regions-negative.smt2)" = sat
