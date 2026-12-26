@@ -1,0 +1,22 @@
+name: ZCP bounded retirement model
+on:
+  pull_request:
+    paths:
+      - 'models/zcp/**'
+      - '.github/workflows/zcp-tlc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tlc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch versioned TLC release
+        run: curl --fail --location --retry 3 https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
+      - name: Check retirement safety
+        working-directory: models/zcp
+        run: |
+          git rev-parse HEAD
+          java -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC -workers 2 -config Retirement.cfg Retirement.tla
