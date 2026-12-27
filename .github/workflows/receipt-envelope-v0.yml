@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'experiments/receipt_envelope_v0.rs'
+      - 'experiments/rup_receipt_replay_v0.rs'
+      - 'experiments/rup_kernel_v0.rs'
       - '.github/workflows/receipt-envelope-v0.yml'
 permissions:
   contents: read
@@ -21,3 +23,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           rustc --edition=2021 --test experiments/receipt_envelope_v0.rs -o /tmp/atto-receipt-test
           /tmp/atto-receipt-test
+
+          rustc --edition=2021 --test experiments/rup_receipt_replay_v0.rs -o /tmp/atto-replay-test
+          /tmp/atto-replay-test
