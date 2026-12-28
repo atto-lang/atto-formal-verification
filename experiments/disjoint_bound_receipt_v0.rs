@@ -63,7 +63,7 @@ fn sha256(payload: &[u8]) -> Result<Digest, Error> {
     }
     Ok(digest)
 }
-fn hash(tag: &[u8], bytes: &[u8]) -> Result<Digest, Error> {
+pub(crate) fn hash(tag: &[u8], bytes: &[u8]) -> Result<Digest, Error> {
     if bytes.len() > MAX_BYTES || tag.len() > 32 { return Err(Error::Limit); }
     let mut frame = Vec::with_capacity(64 + bytes.len());
     frame.extend_from_slice(b"ATTO/APR0/SHA256\0");
@@ -74,7 +74,7 @@ fn hash(tag: &[u8], bytes: &[u8]) -> Result<Digest, Error> {
     sha256(&frame)
 }
 
-fn encode_ranges(r: Ranges) -> Result<[u8; 24], Error> {
+pub(crate) fn encode_ranges(r: Ranges) -> Result<[u8; 24], Error> {
     if r.size > MAX_REGION { return Err(Error::Limit); }
     if r.a_start > r.a_end || r.b_start > r.b_end || r.a_end > r.size || r.b_end > r.size {
         return Err(Error::Range);
@@ -112,7 +112,7 @@ fn cnf_bytes(n: usize, cnf: &[Vec<i32>]) -> Vec<u8> {
     out
 }
 
-fn prepare(i: &Inputs<'_>) -> Result<(Context, usize, Vec<Vec<i32>>), Error> {
+pub(crate) fn prepare(i: &Inputs<'_>) -> Result<(Context, usize, Vec<Vec<i32>>), Error> {
     let obligation = encode_ranges(i.ranges)?;
     let (n, cnf) = reconstruct(i.ranges)?;
     let context = Context {
