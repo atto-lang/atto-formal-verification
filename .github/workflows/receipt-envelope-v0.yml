@@ -5,6 +5,7 @@ on:
       - 'experiments/receipt_envelope_v0.rs'
       - 'experiments/rup_receipt_replay_v0.rs'
       - 'experiments/rup_kernel_v0.rs'
+      - 'experiments/disjoint_bound_receipt_v0.rs'
       - '.github/workflows/receipt-envelope-v0.yml'
 permissions:
   contents: read
@@ -26,3 +27,7 @@ jobs:
 
           rustc --edition=2021 --test experiments/rup_receipt_replay_v0.rs -o /tmp/atto-replay-test
           /tmp/atto-replay-test
+
+          test -x /usr/bin/sha256sum
+          rustc --edition=2021 --test experiments/disjoint_bound_receipt_v0.rs -o /tmp/atto-bound-receipt-test
+          /tmp/atto-bound-receipt-test
