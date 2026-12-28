@@ -229,6 +229,46 @@ mod tests {
         }
         out
     }
+    // Test-only oracle file: independently reconstructed expectations from
+    // consumer inputs, not copied from an untrusted APB0 receipt.
+    fn expected_vector(nodes: &[Node<'_>], p: &Policy<'_>) -> Vec<u8> {
+        validate(nodes,p).unwrap();
+        let mut out=b"APX0".to_vec();
+        word(&mut out,nodes.len() as u32); word(&mut out,p.epoch);
+        word(&mut out,DISJOINT_BYTES);
+        let mut ids=Vec::new();
+        for (i,n) in nodes.iter().enumerate() {
+            let m=manifest(n,i,p,&ids).unwrap();
+            let id=digest(b"package-manifest",&m).unwrap();
+            let input=bound::Inputs { source:&m,mir:n.mir,target:p.target,
+                artifact:n.artifact,ranges:n.ranges };
+            let c=bound::prepare(&input).unwrap().0;
+            out.extend_from_slice(&id);
+            for d in [c.semantics,c.source,c.mir,c.obligation,c.encoding,c.target,c.assumptions,c.artifact] {
+                out.extend_from_slice(&d);
+            }
+            for x in [n.ranges.size,n.ranges.a_start,n.ranges.a_end,n.ranges.b_start,n.ranges.b_end] {
+                word(&mut out,x);
+            }
+            ids.push(id);
+        }
+        out
+    }
+    #[test]
+    fn cross_checker_fixture() {
+        let n=diamond(); let p=policy(); let good=emit(&n,&p);
+        assert!(verify(&good,&n,&p).is_ok());
+        let mut bad_nodes=n.clone(); bad_nodes[0].ranges.b_start=3;
+        let bad=emit(&bad_nodes,&p);
+        assert!(matches!(verify(&bad,&bad_nodes,&p),Err(Error::Proof(0,_))));
+        if let Some(dir)=std::env::var_os("ATTO_PACKAGE_C_FIXTURE_DIR") {
+            let dir=std::path::PathBuf::from(dir);
+            std::fs::write(dir.join("good.apb"),good).unwrap();
+            std::fs::write(dir.join("good.apx"),expected_vector(&n,&p)).unwrap();
+            std::fs::write(dir.join("bad.apb"),bad).unwrap();
+            std::fs::write(dir.join("bad.apx"),expected_vector(&bad_nodes,&p)).unwrap();
+        }
+    }
     #[test]
     fn checks_transitive_diamond_once_per_node() {
         let n=diamond(); let p=policy(); let b=emit(&n,&p);
