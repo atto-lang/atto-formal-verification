@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 // AI-assisted OpenAI ChatGPT. Requires sibling kernel from PR #157.
 // Context digests are supplied by a trusted caller; no source/artifact hashing here.
-#[path="receipt_envelope_v0.rs"] mod envelope;
-#[path="rup_kernel_v0.rs"] mod rup;
+#[path="receipt_envelope_v0.rs"] pub mod envelope;
+#[path="rup_kernel_v0.rs"] pub mod rup;
 #[derive(Debug,PartialEq,Eq)]
 pub enum Error { Envelope(envelope::Error), Format, Limit, Proof(rup::Error) }
 fn word(bytes:&[u8],pos:&mut usize)->Result<u32,Error>{
