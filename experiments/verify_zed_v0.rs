@@ -360,6 +360,35 @@ fn nodes(inputs: &[Input]) -> Vec<Node<'_>> {
         })
         .collect()
 }
+#[cfg(all(atto_c_loan_replay, not(atto_loan_replay)))]
+compile_error!("C projection requires atto_loan_replay for artifact comparison");
+
+#[cfg(atto_c_loan_replay)]
+fn projection(checker: &Path, source: &[u8], wire: &[u8]) -> Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    if !checker.is_absolute() || source.len() > 4096 || wire.len() > 4096 {
+        return Err("unsupported C projection input".into());
+    }
+    let mut child = Command::new(checker)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| "C checker unavailable")?;
+    let write = {
+        let mut pipe = child.stdin.take().expect("piped stdin");
+        pipe.write_all(&(source.len() as u32).to_be_bytes())
+            .and_then(|_| pipe.write_all(source))
+            .and_then(|_| pipe.write_all(wire))
+    };
+    let out = child.wait_with_output().map_err(|_| "C checker wait")?;
+    if write.is_err() || !out.status.success() || out.stdout != b"ATTO_LOAN_PROJECTION_V1\n" {
+        return Err("C projection rejected".into());
+    }
+    Ok(())
+}
+
 // The consumer selects the strict executable. No bundle flag can disable
 // replay. This supplements APB0 with a compiler-dependent check and does
 // not derive the consumer's byte ranges from class layout.
@@ -374,6 +403,13 @@ fn replay(inputs: &[Input]) -> Result<()> {
                     input.pin.id, input.pin.version
                 )
             })?;
+        #[cfg(atto_c_loan_replay)]
+        projection(
+            Path::new(env!("ATTO_LOAN_CHECKER")),
+            source.as_bytes(),
+            &input.mir,
+        )
+        .map_err(|e| format!("{}@{} {e}", input.pin.id, input.pin.version))?;
     }
     Ok(())
 }
@@ -407,7 +443,9 @@ fn main() {
         _ => Err("usage: verify-zed TRUSTED_SNAPSHOT BUNDLE EPOCH TARGET".into()),
     };
     match result {
-        #[cfg(atto_loan_replay)]
+        #[cfg(atto_c_loan_replay)]
+        Ok(n) => println!("HOST_MODEL disjoint-bytes-v0 SAME_COMPILER shared-class-loan-v1 C11_PROJECTION_V1 nodes={n}"),
+        #[cfg(all(atto_loan_replay, not(atto_c_loan_replay)))]
         Ok(n) => {
             println!("HOST_MODEL disjoint-bytes-v0 SAME_COMPILER shared-class-loan-v1 nodes={n}")
         }
@@ -423,6 +461,40 @@ fn main() {
 mod tests {
     use super::*;
     use std::fs;
+    #[cfg(atto_c_loan_replay)]
+    #[test]
+    fn independent_projection() {
+        let checker = Path::new(env!("ATTO_LOAN_CHECKER"));
+        let src = "define class C as pub let int x = 21; end pub fnc main(): int { val c = new C(); val d = new C(); val v = borrow! d; val w = borrow! c; return w.x + v.x + d.x; }";
+        let (_, wire) = atto_compiler::compile_with_shared_class_loan_wire(src).unwrap();
+        let check = |s: &str, w: &str| projection(checker, s.as_bytes(), w.as_bytes());
+        check(src, &wire).unwrap();
+        for bad in [
+            wire.replace("4:1,3:2", "4:1"),
+            wire.replace("|I|3|2|", "|I|3|1|"),
+            wire.replace("|E|4|1|", "|E|4|2|"),
+            wire.replace("|2|0|0\nP|6", "|-|0|0\nP|6"),
+            wire.replace("P|1|", "P|01|"),
+            format!("{wire}\0"),
+        ] {
+            assert_ne!(bad, wire);
+            assert!(check(src, &bad).is_err());
+        }
+        for bad in [
+            src.replace("borrow! d", "borrow! c"),
+            src.replace("v.x", "w.x"),
+            src.replace("val w", "val v"),
+            src.replace("borrow! d", "borrow! mut d"),
+            src.replace("21", "021"),
+            format!("{src}\0"),
+            format!("{src} unexpected"),
+        ] {
+            assert!(check(&bad, &wire).is_err());
+        }
+        for path in ["relative", "/dev/null/absent", "/bin/true"] {
+            assert!(projection(Path::new(path), src.as_bytes(), wire.as_bytes()).is_err());
+        }
+    }
     #[test]
     fn offline_snapshot() {
         #[cfg(atto_loan_replay)]
@@ -545,7 +617,9 @@ source = "file:///trusted"
             };
             let ok = run();
             assert!(ok.status.success());
-            #[cfg(atto_loan_replay)]
+            #[cfg(atto_c_loan_replay)]
+            assert_eq!(ok.stdout,b"HOST_MODEL disjoint-bytes-v0 SAME_COMPILER shared-class-loan-v1 C11_PROJECTION_V1 nodes=3\n");
+            #[cfg(all(atto_loan_replay, not(atto_c_loan_replay)))]
             assert_eq!(
                 ok.stdout,
                 b"HOST_MODEL disjoint-bytes-v0 SAME_COMPILER shared-class-loan-v1 nodes=3\n"
