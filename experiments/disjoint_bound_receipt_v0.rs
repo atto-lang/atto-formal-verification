@@ -35,7 +35,7 @@ pub struct Inputs<'a> {
     pub ranges: Ranges,
 }
 
-fn sha256(payload: &[u8]) -> Result<Digest, Error> {
+pub(crate) fn sha256(payload: &[u8]) -> Result<Digest, Error> {
     let mut child = Command::new("/usr/bin/sha256sum")
         .arg("--binary")
         .env_clear()
