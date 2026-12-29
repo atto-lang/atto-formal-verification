@@ -1,0 +1,71 @@
+name: Receipt envelope v0
+on:
+  pull_request:
+    paths:
+      - 'experiments/verify_zed_v0.rs'
+      - 'experiments/receipt_envelope_v0.rs'
+      - 'experiments/rup_receipt_replay_v0.rs'
+      - 'experiments/rup_kernel_v0.rs'
+      - 'experiments/disjoint_bound_receipt_v0.rs'
+      - 'experiments/package_bound_receipt_v0.rs'
+      - 'experiments/verify_receipt_v0.c'
+      - 'experiments/ReceiptEncoding.lean'
+      - '.github/workflows/receipt-envelope-v0.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compile and execute exact-head tests
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          rustc --edition=2021 --test experiments/receipt_envelope_v0.rs -o /tmp/atto-receipt-test
+          /tmp/atto-receipt-test
+
+          rustc --edition=2021 --test experiments/rup_receipt_replay_v0.rs -o /tmp/atto-replay-test
+          /tmp/atto-replay-test
+
+          test -x /usr/bin/sha256sum
+          rustc --edition=2021 --test experiments/disjoint_bound_receipt_v0.rs -o /tmp/atto-bound-receipt-test
+          /tmp/atto-bound-receipt-test
+
+          rustc --edition=2021 --test experiments/package_bound_receipt_v0.rs -o /tmp/atto-package-receipt-test
+          mkdir -p "$RUNNER_TEMP/atto-proof-fixtures"
+          ATTO_PACKAGE_C_FIXTURE_DIR="$RUNNER_TEMP/atto-proof-fixtures" /tmp/atto-package-receipt-test
+          
+          cc -std=c11 -pedantic -Wall -Wextra -Werror -O2 -DATTO_TEST experiments/verify_receipt_v0.c -o /tmp/atto-c11-receipt
+          /tmp/atto-c11-receipt "$RUNNER_TEMP/atto-proof-fixtures/good.apb" "$RUNNER_TEMP/atto-proof-fixtures/good.apx" "$RUNNER_TEMP/atto-proof-fixtures/bad.apb" "$RUNNER_TEMP/atto-proof-fixtures/bad.apx"
+          cc -std=c11 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=undefined,address -DATTO_TEST experiments/verify_receipt_v0.c -o /tmp/atto-c11-receipt-san
+          ASAN_OPTIONS=detect_leaks=0 /tmp/atto-c11-receipt-san
+      - name: Verify Zed v1 archives and offline replay
+        run: |
+          rustc --edition=2021 experiments/verify_zed_v0.rs -o /tmp/verify-zed
+          rustc --edition=2021 --test experiments/verify_zed_v0.rs -o /tmp/zed-tests
+          ATTO_ZED_TEST_BIN=/tmp/verify-zed /tmp/zed-tests --exact tests::offline_snapshot
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install versioned Lean toolchain
+        run: |
+          curl --fail --location --retry 3 https://github.com/leanprover/elan/releases/download/v4.1.2/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tar.gz"
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain leanprover/lean4:v4.19.0
+      - name: Check abstract encoding theorem at exact head
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lean" experiments/ReceiptEncoding.lean
