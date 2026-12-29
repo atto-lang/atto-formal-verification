@@ -2,6 +2,7 @@ name: Receipt envelope v0
 on:
   pull_request:
     paths:
+      - 'experiments/verify_zed_v0.rs'
       - 'experiments/receipt_envelope_v0.rs'
       - 'experiments/rup_receipt_replay_v0.rs'
       - 'experiments/rup_kernel_v0.rs'
@@ -43,6 +44,11 @@ jobs:
           /tmp/atto-c11-receipt "$RUNNER_TEMP/atto-proof-fixtures/good.apb" "$RUNNER_TEMP/atto-proof-fixtures/good.apx" "$RUNNER_TEMP/atto-proof-fixtures/bad.apb" "$RUNNER_TEMP/atto-proof-fixtures/bad.apx"
           cc -std=c11 -pedantic -Wall -Wextra -Werror -O1 -g -fsanitize=undefined,address -DATTO_TEST experiments/verify_receipt_v0.c -o /tmp/atto-c11-receipt-san
           ASAN_OPTIONS=detect_leaks=0 /tmp/atto-c11-receipt-san
+      - name: Verify Zed v1 archives and offline replay
+        run: |
+          rustc --edition=2021 experiments/verify_zed_v0.rs -o /tmp/verify-zed
+          rustc --edition=2021 --test experiments/verify_zed_v0.rs -o /tmp/zed-tests
+          ATTO_ZED_TEST_BIN=/tmp/verify-zed /tmp/zed-tests --exact tests::offline_snapshot
   lean:
     runs-on: ubuntu-latest
     timeout-minutes: 10
