@@ -187,7 +187,7 @@ pub fn verify(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     const DIRECT: &[usize] = &[0];
     const BOTH: &[usize] = &[1,2];
@@ -208,7 +208,7 @@ mod tests {
     }
     // Untrusted-style fixture emitter; constructs valid-format receipts even
     // for false goals. The independent verifier makes all acceptance decisions.
-    fn emit(nodes: &[Node<'_>], p: &Policy<'_>) -> Vec<u8> {
+    pub(crate) fn emit(nodes: &[Node<'_>], p: &Policy<'_>) -> Vec<u8> {
         validate(nodes,p).unwrap();
         let mut out = b"APB0".to_vec();
         word(&mut out, nodes.len() as u32);
