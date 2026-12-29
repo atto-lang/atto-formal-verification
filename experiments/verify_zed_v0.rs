@@ -119,9 +119,12 @@ struct Input {
     ranges: bound::Ranges,
     digest: [u8; 32],
 }
-// Read only the root manifest from the same archive bytes checked against
+// Read a selected member from the same archive bytes checked against
 // the lock. No filesystem extraction. Bound both expanded bytes and file count.
 fn archive_manifest(archive: &[u8]) -> Result<String> {
+    archive_member(archive, ".zpkg.toml")
+}
+fn archive_member(archive: &[u8], wanted: &str) -> Result<String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     const LIMIT: usize = 16 * 1024 * 1024;
@@ -160,7 +163,7 @@ fn archive_manifest(archive: &[u8]) -> Result<String> {
         usize::from_str_radix(s, 8).map_err(|_| "tar number".into())
     }
     let mut rest = &data[..];
-    let mut manifest = None;
+    let mut member = None;
     let mut names = std::collections::BTreeSet::new();
     while rest.len() >= 512 {
         let h = &rest[..512];
@@ -168,7 +171,7 @@ fn archive_manifest(archive: &[u8]) -> Result<String> {
             if rest.len() < 1024 || rest.len() % 512 != 0 || rest.iter().any(|&v| v != 0) {
                 return Err("tar trailer".into());
             }
-            return manifest.ok_or_else(|| "missing .zpkg.toml".into());
+            return member.ok_or_else(|| format!("missing {wanted}"));
         }
         let sum: usize = h
             .iter()
@@ -202,13 +205,18 @@ fn archive_manifest(archive: &[u8]) -> Result<String> {
         if len > LIMIT {
             return Err("tar entry too large".into());
         }
-        if name == ".zpkg.toml" {
+        // The loan profile covers exactly one compilation unit. Never silently
+        // ignore additional modules, generated code or native libraries.
+        if wanted == "main.atto" && !matches!(name, ".zpkg.toml" | "main.atto") {
+            return Err("unsupported loan profile archive member".into());
+        }
+        if name == wanted {
             if len > 65536 {
-                return Err("manifest too large".into());
+                return Err("member too large".into());
             }
-            manifest = Some(
-                std::str::from_utf8(rest.get(512..512 + len).ok_or("short manifest")?)
-                    .map_err(|_| "manifest encoding")?
+            member = Some(
+                std::str::from_utf8(rest.get(512..512 + len).ok_or("short member")?)
+                    .map_err(|_| "member encoding")?
                     .to_owned(),
             );
         }
@@ -352,6 +360,23 @@ fn nodes(inputs: &[Input]) -> Vec<Node<'_>> {
         })
         .collect()
 }
+// The consumer selects the strict executable. No bundle flag can disable
+// replay. This supplements APB0 with a compiler-dependent check and does
+// not derive the consumer's byte ranges from class layout.
+#[cfg(atto_loan_replay)]
+fn replay(inputs: &[Input]) -> Result<()> {
+    for input in inputs {
+        let source = archive_member(&input.archive, "main.atto")?;
+        atto_compiler::loan_output_check::check_outputs(&source, &input.artifact, &input.mir)
+            .map_err(|_| {
+                format!(
+                    "loan output mismatch for {}@{}",
+                    input.pin.id, input.pin.version
+                )
+            })?;
+    }
+    Ok(())
+}
 fn check(dir: &Path, bundle: &Path, epoch: u32, target: &str) -> Result<usize> {
     let inputs = load(dir)?;
     let bytes = read(bundle, &mut (16 * 1024 * 1024), 16 * 1024 * 1024)?;
@@ -361,9 +386,17 @@ fn check(dir: &Path, bundle: &Path, epoch: u32, target: &str) -> Result<usize> {
         required_properties: pkg::DISJOINT_BYTES,
         fuel_per_node: 100000,
     };
-    pkg::verify(&bytes, &nodes(&inputs), &policy)
+    let count = pkg::verify(&bytes, &nodes(&inputs), &policy)
         .map(|v| v.checked_nodes)
-        .map_err(|e| format!("{e:?}"))
+        .map_err(|e| format!("{e:?}"))?;
+    #[cfg(atto_loan_replay)]
+    {
+        if target != "wasm32-shared-class-loan-v1" {
+            return Err("unsupported loan target".into());
+        }
+        replay(&inputs)?;
+    }
+    Ok(count)
 }
 fn main() {
     let args: Vec<_> = std::env::args().collect();
@@ -374,6 +407,11 @@ fn main() {
         _ => Err("usage: verify-zed TRUSTED_SNAPSHOT BUNDLE EPOCH TARGET".into()),
     };
     match result {
+        #[cfg(atto_loan_replay)]
+        Ok(n) => {
+            println!("HOST_MODEL disjoint-bytes-v0 SAME_COMPILER shared-class-loan-v1 nodes={n}")
+        }
+        #[cfg(not(atto_loan_replay))]
         Ok(n) => println!("HOST_MODEL disjoint-bytes-v0 nodes={n}"),
         Err(e) => {
             eprintln!("REJECT {e}");
@@ -387,11 +425,17 @@ mod tests {
     use std::fs;
     #[test]
     fn offline_snapshot() {
+        #[cfg(atto_loan_replay)]
+        let target = "wasm32-shared-class-loan-v1";
+        #[cfg(not(atto_loan_replay))]
+        let target = "model";
         let dir = std::env::temp_dir().join(format!("atto-zed-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let mut lock = "version = 1\n".to_owned();
-        for (i, name) in ["base", "root"].iter().enumerate() {
-            let dep = if i == 1 {
+        for (i, name) in ["base", "middle", "root"].iter().enumerate() {
+            let dep = if i == 2 {
+                "\n[dependencies]\n\"example/middle\" = \"=1.2.3\"\n"
+            } else if i == 1 {
                 "\n[dependencies]\n\"example/base\" = \"=1.2.3\"\n"
             } else {
                 ""
@@ -403,14 +447,18 @@ mod tests {
                 ),
             )
             .unwrap();
-            fs::write(dir.join("input"), name).unwrap();
+            #[cfg(atto_loan_replay)]
+            let source = format!("define class C as pub let int x = {}; end pub fnc main(): int {{ val c = new C(); val v = borrow! c; return v.x + v.x; }}", 20+i);
+            #[cfg(not(atto_loan_replay))]
+            let source = name;
+            fs::write(dir.join("main.atto"), &source).unwrap();
             assert!(std::process::Command::new("tar")
                 .current_dir(&dir)
                 .args([
                     "--format=ustar",
                     "-czf",
                     &format!("{i}.tar.gz"),
-                    "input",
+                    "main.atto",
                     ".zpkg.toml"
                 ])
                 .status()
@@ -437,11 +485,21 @@ source = "file:///trusted"
 "#,
                 payload.len()
             ));
+            #[cfg(atto_loan_replay)]
+            {
+                let (wasm, wire) =
+                    atto_compiler::compile_with_shared_class_loan_wire(&source).unwrap();
+                fs::write(dir.join(format!("{i}.artifact")), wasm).unwrap();
+                fs::write(dir.join(format!("{i}.mir")), wire).unwrap();
+                fs::write(dir.join(format!("{i}.build")), "loan-test").unwrap();
+            }
+            #[cfg(not(atto_loan_replay))]
             for ext in ["build", "mir", "artifact"] {
                 fs::write(dir.join(format!("{i}.{ext}")), ext).unwrap();
             }
         }
-        let plan = "example/base 8 0 4 4 8 -\nexample/root 8 0 4 4 8 0\n";
+        let plan =
+            "example/base 8 0 4 4 8 -\nexample/middle 8 0 4 4 8 0\nexample/root 8 0 4 4 8 1\n";
         let lockpath = dir.join(".zpkg.lock");
         let graph = dir.join("consumer.plan");
         let receipt = dir.join("proof.apb");
@@ -449,57 +507,122 @@ source = "file:///trusted"
         fs::write(&graph, plan).unwrap();
         let inputs = load(&dir).unwrap();
         assert_eq!(inputs[1].deps, vec![0]);
-        let root = archive_manifest(&inputs[1].archive).unwrap();
+        assert_eq!(inputs[2].deps, vec![1]);
+        let root = archive_manifest(&inputs[2].archive).unwrap();
         for bad in [
             root.replace("=1.2.3", "=1.2.4"),
-            root.replace("example/base", "example/missing"),
+            root.replace("example/middle", "example/missing"),
             root.replace("root", "other"),
             format!("{root}[build-dependencies]\n"),
-            format!("{root}\"example/base\" = \"1.2.3\"\n"),
+            format!("{root}\"example/middle\" = \"1.2.3\"\n"),
         ] {
-            assert!(dependencies(&bad, &inputs[1].pin, &inputs[..1]).is_err());
+            assert!(dependencies(&bad, &inputs[2].pin, &inputs[..2]).is_err());
         }
         assert!(archive_manifest(b"invalid gzip").is_err());
-        fs::write(&graph, "example/base 8 0 4 4 8\nexample/root 8 0 4 4 8\n").unwrap();
+        fs::write(
+            &graph,
+            "example/base 8 0 4 4 8\nexample/middle 8 0 4 4 8\nexample/root 8 0 4 4 8\n",
+        )
+        .unwrap();
         let p = Policy {
             epoch: 7,
-            target: b"model",
+            target: target.as_bytes(),
             required_properties: 1,
             fuel_per_node: 100000,
         };
         fs::write(&receipt, pkg::tests::emit(&nodes(&inputs), &p)).unwrap();
-        assert_eq!(check(&dir, &receipt, 7, "model"), Ok(2));
-        assert!(check(&dir, &receipt, 8, "model").is_err());
+        assert_eq!(check(&dir, &receipt, 7, target), Ok(3));
+        assert!(check(&dir, &receipt, 8, target).is_err());
         assert!(check(&dir, &receipt, 7, "other").is_err());
         if let Some(bin) = std::env::var_os("ATTO_ZED_TEST_BIN") {
             let run = || {
                 std::process::Command::new(&bin)
                     .arg(&dir)
                     .arg(&receipt)
-                    .args(["7", "model"])
+                    .args(["7", target])
                     .output()
                     .unwrap()
             };
             let ok = run();
             assert!(ok.status.success());
-            assert_eq!(ok.stdout, b"HOST_MODEL disjoint-bytes-v0 nodes=2\n");
+            #[cfg(atto_loan_replay)]
+            assert_eq!(
+                ok.stdout,
+                b"HOST_MODEL disjoint-bytes-v0 SAME_COMPILER shared-class-loan-v1 nodes=3\n"
+            );
+            #[cfg(not(atto_loan_replay))]
+            assert_eq!(ok.stdout, b"HOST_MODEL disjoint-bytes-v0 nodes=3\n");
             fs::write(&graph, "example/root 8 0 4 4 8 -\n").unwrap();
             assert_eq!(run().status.code(), Some(1));
             fs::write(&graph, plan).unwrap();
         }
+        #[cfg(atto_loan_replay)]
+        {
+            // Fresh, internally valid APB0s still must not authenticate false
+            // evidence. Change just the transitive input, keeping root intact.
+            for (ext, altered) in [
+                ("artifact", inputs[1].artifact.clone()),
+                (
+                    "mir",
+                    String::from_utf8(inputs[0].mir.clone())
+                        .unwrap()
+                        .replace("2:1,2:1", "2:1")
+                        .into_bytes(),
+                ),
+            ] {
+                let path = dir.join(format!("0.{ext}"));
+                let original = fs::read(&path).unwrap();
+                assert_ne!(original, altered);
+                fs::write(&path, altered).unwrap();
+                let bad = load(&dir).unwrap();
+                let fresh = pkg::tests::emit(&nodes(&bad), &p);
+                assert!(pkg::verify(&fresh, &nodes(&bad), &p).is_ok());
+                fs::write(&receipt, fresh).unwrap();
+                assert_eq!(
+                    check(&dir, &receipt, 7, target).unwrap_err(),
+                    "loan output mismatch for example/base@1.2.3"
+                );
+                fs::write(&path, original).unwrap();
+            }
+            let weaker = Policy {
+                target: b"model",
+                ..p
+            };
+            fs::write(&receipt, pkg::tests::emit(&nodes(&inputs), &weaker)).unwrap();
+            assert_eq!(
+                check(&dir, &receipt, 7, "model").unwrap_err(),
+                "unsupported loan target"
+            );
+            fs::write(&receipt, pkg::tests::emit(&nodes(&inputs), &p)).unwrap();
+        }
         fs::write(&lockpath, lock.replace("file:///trusted", "file:///other")).unwrap();
-        assert!(check(&dir, &receipt, 7, "model").is_err());
+        assert!(check(&dir, &receipt, 7, target).is_err());
         fs::write(&lockpath, format!("{lock}\n[[tool]]\n")).unwrap();
         assert!(load(&dir).is_err());
         fs::write(&lockpath, &lock).unwrap();
         fs::write(&graph, plan.replace("4 8 0", "4 8 -")).unwrap();
         assert!(load(&dir).err().unwrap().contains("plan disagrees"));
-        assert!(check(&dir, &receipt, 7, "model").is_err());
+        assert!(check(&dir, &receipt, 7, target).is_err());
         fs::write(&graph, plan).unwrap();
+        #[cfg(atto_loan_replay)]
+        for members in [
+            &[".zpkg.toml"][..],
+            &[".zpkg.toml", "main.atto", "consumer.plan"][..],
+        ] {
+            let bytes = std::process::Command::new("tar")
+                .current_dir(&dir)
+                .args(["--format=ustar", "-czf", "-"])
+                .args(members)
+                .output()
+                .unwrap();
+            assert!(bytes.status.success());
+            assert!(archive_manifest(&bytes.stdout).is_ok());
+            assert!(archive_member(&bytes.stdout, "main.atto").is_err());
+        }
         let mut tampered = inputs[0].archive.clone();
         tampered[0] ^= 1;
         fs::write(dir.join("0.tar.gz"), tampered).unwrap();
-        assert!(check(&dir, &receipt, 7, "model")
+        assert!(check(&dir, &receipt, 7, target)
             .unwrap_err()
             .contains("archive mismatch"));
         fs::remove_dir_all(dir).unwrap();
