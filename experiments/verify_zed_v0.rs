@@ -119,6 +119,150 @@ struct Input {
     ranges: bound::Ranges,
     digest: [u8; 32],
 }
+// Read only the root manifest from the same archive bytes checked against
+// the lock. No filesystem extraction. Bound both expanded bytes and file count.
+fn archive_manifest(archive: &[u8]) -> Result<String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    const LIMIT: usize = 16 * 1024 * 1024;
+    let mut child = Command::new("/usr/bin/gzip")
+        .env_clear()
+        .arg("-dc")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "gzip unavailable")?;
+    let mut stdin = child.stdin.take().ok_or("gzip stdin")?;
+    let stdout = child.stdout.take().ok_or("gzip stdout")?;
+    let mut data = Vec::new();
+    std::thread::scope(|scope| -> Result<()> {
+        let writer = scope.spawn(move || stdin.write_all(archive));
+        let read = stdout.take(LIMIT as u64 + 1).read_to_end(&mut data);
+        if read.is_err() || data.len() > LIMIT {
+            let _ = child.kill();
+        }
+        let status = child.wait().map_err(|_| "gzip wait")?;
+        if writer.join().map_err(|_| "gzip writer")?.is_err()
+            || read.is_err()
+            || !status.success()
+            || data.len() > LIMIT
+        {
+            return Err("invalid or oversized gzip".into());
+        }
+        Ok(())
+    })?;
+    fn octal(b: &[u8]) -> Result<usize> {
+        let s = std::str::from_utf8(b)
+            .map_err(|_| "tar number")?
+            .trim_end_matches(['\0', ' '])
+            .trim_start_matches(' ');
+        usize::from_str_radix(s, 8).map_err(|_| "tar number".into())
+    }
+    let mut rest = &data[..];
+    let mut manifest = None;
+    let mut names = std::collections::BTreeSet::new();
+    while rest.len() >= 512 {
+        let h = &rest[..512];
+        if h.iter().all(|&v| v == 0) {
+            if rest.len() < 1024 || rest.len() % 512 != 0 || rest.iter().any(|&v| v != 0) {
+                return Err("tar trailer".into());
+            }
+            return manifest.ok_or_else(|| "missing .zpkg.toml".into());
+        }
+        let sum: usize = h
+            .iter()
+            .enumerate()
+            .map(|(i, &b)| {
+                if (148..156).contains(&i) {
+                    32
+                } else {
+                    b as usize
+                }
+            })
+            .sum();
+        if sum != octal(&h[148..156])?
+            || &h[257..262] != b"ustar"
+            || h[156] != b'0'
+            || h[345..500].iter().any(|&v| v != 0)
+        {
+            return Err("unsupported tar header".into());
+        }
+        let name = std::str::from_utf8(&h[..100])
+            .map_err(|_| "tar name")?
+            .trim_end_matches('\0');
+        if name.contains(['\0', '\\'])
+            || name.split('/').any(|p| matches!(p, "" | "." | ".."))
+            || names.len() >= 1024
+            || !names.insert(name)
+        {
+            return Err("ambiguous archive path".into());
+        }
+        let len = octal(&h[124..136])?;
+        if len > LIMIT {
+            return Err("tar entry too large".into());
+        }
+        if name == ".zpkg.toml" {
+            if len > 65536 {
+                return Err("manifest too large".into());
+            }
+            manifest = Some(
+                std::str::from_utf8(rest.get(512..512 + len).ok_or("short manifest")?)
+                    .map_err(|_| "manifest encoding")?
+                    .to_owned(),
+            );
+        }
+        rest = rest
+            .get(512 + len.div_ceil(512) * 512..)
+            .ok_or("short tar entry")?;
+    }
+    Err("missing tar trailer".into())
+}
+
+// Exact version subset. Reject all unrecognized sections, including build
+// and native dependencies, until their separate resolution rules are modeled.
+fn dependencies(text: &str, pin: &Pin, prior: &[Input]) -> Result<Vec<usize>> {
+    let mut lines = text.lines().filter(|s| !s.is_empty());
+    if lines.next() != Some("[package]") {
+        return Err("missing package".into());
+    }
+    let org = field(lines.next().ok_or("missing org")?, "org")?;
+    let name = field(lines.next().ok_or("missing name")?, "name")?;
+    let version = field(lines.next().ok_or("missing version")?, "version")?;
+    if format!("{org}/{name}") != pin.id
+        || org.contains('/')
+        || name.contains('/')
+        || version != pin.version
+    {
+        return Err("manifest identity mismatch".into());
+    }
+    let mut edges = Vec::new();
+    if let Some(section) = lines.next() {
+        if section != "[dependencies]" {
+            return Err("unsupported manifest section".into());
+        }
+        for line in lines {
+            let (key, _) = line.split_once(" = ").ok_or("dependency syntax")?;
+            let id = key
+                .strip_prefix('"')
+                .and_then(|k| k.strip_suffix('"'))
+                .ok_or("dependency id")?;
+            let requested = field(line, key)?;
+            let idx = prior
+                .iter()
+                .position(|x| x.pin.id == id)
+                .ok_or("unresolved or unordered dependency")?;
+            if requested.strip_prefix('=').unwrap_or(requested) != prior[idx].pin.version
+                || edges.contains(&idx)
+            {
+                return Err("duplicate or mismatched dependency".into());
+            }
+            edges.push(idx);
+        }
+    }
+    edges.sort_unstable();
+    Ok(edges)
+}
 fn load(dir: &Path) -> Result<Vec<Input>> {
     let mut budget = 16 * 1024 * 1024;
     let lock = read(&dir.join(".zpkg.lock"), &mut budget, 65536)?;
@@ -132,7 +276,7 @@ fn load(dir: &Path) -> Result<Vec<Input>> {
         .enumerate()
     {
         let fields: Vec<_> = line.split(' ').take(8).collect();
-        if fields.len() != 7 {
+        if !matches!(fields.len(), 6 | 7) {
             return Err("invalid plan row".into());
         }
         let index = pins
@@ -147,7 +291,7 @@ fn load(dir: &Path) -> Result<Vec<Input>> {
             b_start: num(fields[4])?,
             b_end: num(fields[5])?,
         };
-        let deps = if fields[6] == "-" {
+        let asserted = if fields.len() == 6 || fields[6] == "-" {
             vec![]
         } else {
             fields[6]
@@ -168,6 +312,10 @@ fn load(dir: &Path) -> Result<Vec<Input>> {
         let hex: String = sha.iter().map(|b| format!("{b:02x}")).collect();
         if archive.len() != pin.size || hex != pin.sha {
             return Err(format!("archive mismatch for {}", pin.id));
+        }
+        let deps = dependencies(&archive_manifest(&archive)?, &pin, &inputs)?;
+        if fields.len() == 7 && asserted != deps {
+            return Err("plan disagrees with package dependencies".into());
         }
         let digest = pkg::package_digest(&archive).map_err(|_| "payload digest")?;
         let mut build = lock_digest.to_vec();
@@ -243,10 +391,28 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let mut lock = "version = 1\n".to_owned();
         for (i, name) in ["base", "root"].iter().enumerate() {
+            let dep = if i == 1 {
+                "\n[dependencies]\n\"example/base\" = \"=1.2.3\"\n"
+            } else {
+                ""
+            };
+            fs::write(
+                dir.join(".zpkg.toml"),
+                format!(
+                    "[package]\norg = \"example\"\nname = \"{name}\"\nversion = \"1.2.3\"\n{dep}"
+                ),
+            )
+            .unwrap();
             fs::write(dir.join("input"), name).unwrap();
             assert!(std::process::Command::new("tar")
                 .current_dir(&dir)
-                .args(["-czf", &format!("{i}.tar.gz"), "input"])
+                .args([
+                    "--format=ustar",
+                    "-czf",
+                    &format!("{i}.tar.gz"),
+                    "input",
+                    ".zpkg.toml"
+                ])
                 .status()
                 .unwrap()
                 .success());
@@ -282,6 +448,19 @@ source = "file:///trusted"
         fs::write(&lockpath, &lock).unwrap();
         fs::write(&graph, plan).unwrap();
         let inputs = load(&dir).unwrap();
+        assert_eq!(inputs[1].deps, vec![0]);
+        let root = archive_manifest(&inputs[1].archive).unwrap();
+        for bad in [
+            root.replace("=1.2.3", "=1.2.4"),
+            root.replace("example/base", "example/missing"),
+            root.replace("root", "other"),
+            format!("{root}[build-dependencies]\n"),
+            format!("{root}\"example/base\" = \"1.2.3\"\n"),
+        ] {
+            assert!(dependencies(&bad, &inputs[1].pin, &inputs[..1]).is_err());
+        }
+        assert!(archive_manifest(b"invalid gzip").is_err());
+        fs::write(&graph, "example/base 8 0 4 4 8\nexample/root 8 0 4 4 8\n").unwrap();
         let p = Policy {
             epoch: 7,
             target: b"model",
@@ -314,6 +493,7 @@ source = "file:///trusted"
         assert!(load(&dir).is_err());
         fs::write(&lockpath, &lock).unwrap();
         fs::write(&graph, plan.replace("4 8 0", "4 8 -")).unwrap();
+        assert!(load(&dir).err().unwrap().contains("plan disagrees"));
         assert!(check(&dir, &receipt, 7, "model").is_err());
         fs::write(&graph, plan).unwrap();
         let mut tampered = inputs[0].archive.clone();
