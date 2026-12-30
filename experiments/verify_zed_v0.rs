@@ -244,6 +244,16 @@ fn dependencies(text: &str, pin: &Pin, prior: &[Input]) -> Result<Vec<usize>> {
     {
         return Err("manifest identity mismatch".into());
     }
+    let mut lines = lines.peekable();
+    if lines.peek() == Some(&"[package.repository]") {
+        lines.next();
+        if field(lines.next().ok_or("missing vcs")?, "vcs")? != "git"
+            || field(lines.next().ok_or("missing repository")?, "url")?
+                != format!("https://github.com/{org}/{name}")
+        {
+            return Err("unsupported package repository".into());
+        }
+    }
     let mut edges = Vec::new();
     if let Some(section) = lines.next() {
         if section != "[dependencies]" {
@@ -515,7 +525,7 @@ mod tests {
             fs::write(
                 dir.join(".zpkg.toml"),
                 format!(
-                    "[package]\norg = \"example\"\nname = \"{name}\"\nversion = \"1.2.3\"\n{dep}"
+                    "[package]\norg = \"example\"\nname = \"{name}\"\nversion = \"1.2.3\"\n\n[package.repository]\nvcs = \"git\"\nurl = \"https://github.com/example/{name}\"\n{dep}"
                 ),
             )
             .unwrap();
@@ -585,6 +595,7 @@ source = "file:///trusted"
             root.replace("=1.2.3", "=1.2.4"),
             root.replace("example/middle", "example/missing"),
             root.replace("root", "other"),
+            root.replace("github.com/example/root", "github.com/example/other"),
             format!("{root}[build-dependencies]\n"),
             format!("{root}\"example/middle\" = \"1.2.3\"\n"),
         ] {
@@ -604,6 +615,21 @@ source = "file:///trusted"
         };
         fs::write(&receipt, pkg::tests::emit(&nodes(&inputs), &p)).unwrap();
         assert_eq!(check(&dir, &receipt, 7, target), Ok(3));
+        #[cfg(atto_c_loan_replay)]
+        if let Some(output) = std::env::var_os("ATTO_ZED_EXPORT_FIXTURE") {
+            let output = Path::new(&output);
+            fs::create_dir(output).unwrap();
+            for name in [".zpkg.lock", "consumer.plan", "proof.apb"] {
+                fs::copy(dir.join(name), output.join(name)).unwrap();
+            }
+            for i in 0..inputs.len() {
+                for ext in ["tar.gz", "build", "mir", "artifact"] {
+                    let name = format!("{i}.{ext}");
+                    fs::copy(dir.join(&name), output.join(&name)).unwrap();
+                }
+            }
+            fs::write(output.join("epoch"), "7\n").unwrap();
+        }
         assert!(check(&dir, &receipt, 8, target).is_err());
         assert!(check(&dir, &receipt, 7, "other").is_err());
         if let Some(bin) = std::env::var_os("ATTO_ZED_TEST_BIN") {
