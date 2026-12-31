@@ -1,0 +1,35 @@
+name: CONTROL identity CAS (MODEL_ONLY)
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check exact revision and solve
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD_ID: ${{ github.event.pull_request.head.repo.id }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          test "$HEAD_ID" = "$REPO_ID"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3=4.8.12-3.1build1
+          z3 --version
+          src=models/control-identity-cas-v1.smt2
+          test "$(git hash-object --no-filters "$src")" = 5db7ee8f957a43435a2c8ad85262234d9ce888d1
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/control-id.out" 2> "$RUNNER_TEMP/control-id.err"
+          test ! -s "$RUNNER_TEMP/control-id.err"
+          cat "$RUNNER_TEMP/control-id.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/control-id.out"
+          test -z "$(git status --porcelain --untracked-files=all)"

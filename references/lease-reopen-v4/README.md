@@ -1,0 +1,5 @@
+# Revalidated move-only lease reopen v4 (REFERENCE_ONLY)
+
+Derived from the local v3 C++20 reference. Reopen checks eligibility under the owner mutex, allocates privately without holding the mutex, then rechecks owner domain, exact generation, reclaimed phase and exhaustion before publishing. Losing allocators discard their private storage; allocation failure throws without modifying the owner. This reduces lock hold time, but permits speculative competing allocations (each contender can allocate a 512-byte payload); it is not a lock-free or bounded-total-memory guarantee. Owner lifetime must cover all calls, as before. No raw pointers escape the reference.
+
+Canonical subset: exact locally tested implementation, reopen test, mutation and abstract model. The local archive additionally contains inherited stress and negative compilation tests; this PR's dedicated workflow executes the new reopen regression only. The test uses a test-only replacement allocator; no guest or production compiler qualification. Model assumes serialized publication; no C++ weak-memory or thread-death proof. Hosted qualification pending.
