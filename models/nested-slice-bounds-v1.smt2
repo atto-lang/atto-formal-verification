@@ -1,0 +1,68 @@
+; MODEL_ONLY: checked nested slice indexing, mathematical signed i64 values.
+; One immutable length/offset snapshot; no pointer, byte layout or compiler proof.
+(set-logic QF_LIA)
+(define-fun max64 () Int 9223372036854775807)
+(declare-const n Int)
+(declare-const start Int)
+(declare-const len Int)
+(declare-const sub Int)
+(declare-const count Int)
+(declare-const i Int)
+(define-fun outer () Bool (and (<= 0 n max64) (<= 0 start n) (<= 0 len (- n start))))
+(define-fun inner () Bool (and (<= 0 sub len) (<= 0 count (- len sub))))
+(define-fun index-ok () Bool (and (<= 0 i) (< i count)))
+(define-fun offset () Int (+ start sub i))
+; A valid nested index is in the base allocation and representable.
+(push)
+(assert (and outer inner index-ok))
+(assert (not (<= 0 offset (- n 1))))
+(check-sat)
+(pop)
+; Intermediate offset additions also fit the signed representation.
+(push)
+(assert (and outer inner index-ok))
+(assert (not (and (<= 0 (+ start sub) max64) (<= 0 offset max64))))
+(check-sat)
+(pop)
+; Flattened slice retains its entire extent, including empty slices.
+(push)
+(assert (and outer inner))
+(assert (not (and (<= 0 (+ start sub) n) (<= 0 count (- n (+ start sub))))))
+(check-sat)
+(pop)
+; Zero-length slices cannot provide any valid index.
+(push)
+(assert (and outer inner index-ok (= count 0)))
+(check-sat)
+(pop)
+; Mutant: allow i == count (off by one at base end).
+(push)
+(assert (and outer inner (<= 0 i count) (>= offset n)))
+(check-sat)
+(pop)
+; Mutant: omit nonnegative index guard.
+(push)
+(assert (and outer inner (< i count) (< offset 0)))
+(check-sat)
+(pop)
+; Mutant: omit the inner extent guard.
+(push)
+(assert (and outer (<= 0 sub len) (<= 0 count) index-ok (>= offset n)))
+(check-sat)
+(pop)
+; Mutant: use a stale proof after the backing logical length shrinks.
+(declare-const current-n Int)
+(push)
+(assert (and outer inner index-ok (<= 0 current-n n) (>= offset current-n)))
+(check-sat)
+(pop)
+; Nonvacuity: an index at the last representable base position is admitted.
+(push)
+(assert (and outer inner index-ok (= n max64) (= offset (- max64 1))))
+(check-sat)
+(pop)
+; Nonvacuity: empty slice at the end is a legal slice, not a legal index.
+(push)
+(assert (and outer inner (= n max64) (= (+ start sub) n) (= count 0)))
+(check-sat)
+(pop)

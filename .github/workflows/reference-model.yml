@@ -1,0 +1,196 @@
+name: Exact-head finite reference model
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify exact source and execute model
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD:models/reference-v1.mjs)" = "$(git hash-object --no-filters models/reference-v1.mjs)"
+          git rev-parse HEAD HEAD^{tree}
+          node --version
+          node models/reference-v1.mjs
+      - name: Discharge full-width checked arithmetic obligations
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          src=models/checked-i64-overflow-refinement.smt2
+          test "$(git hash-object "$src")" = 2044dd4506e869ac90c6fae6e6ea65ebfcad82bc
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/overflow.out" 2> "$RUNNER_TEMP/overflow.err"
+          test ! -s "$RUNNER_TEMP/overflow.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/overflow.out"
+          cat "$RUNNER_TEMP/overflow.out"
+          test -z "$(git status --porcelain)"
+          echo 'CHECKED_I64_ABSTRACT_PASS obligations=6 mutants=2 positive_controls=1'
+      - name: Verify necessary and sufficient cancellation guards
+        run: |
+          set -euo pipefail
+          src=models/checked-i64-cancellation-refinement.smt2
+          test "$(git hash-object "$src")" = 72a31e49a4488fcc64033748e4f66780b25fff35
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/cancellation.out" 2> "$RUNNER_TEMP/cancellation.err"
+          test ! -s "$RUNNER_TEMP/cancellation.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cancellation.out"
+          cat "$RUNNER_TEMP/cancellation.out"
+          test -z "$(git status --porcelain)"
+          echo 'CHECKED_I64_CANCELLATION_PASS obligations=4 mutants=2 positive_controls=2'
+      - name: Verify Boolean short-circuit first-fault obligations
+        run: |
+          set -euo pipefail
+          src=models/boolean-effect-rewrites.smt2
+          test "$(git hash-object "$src")" = 56ad6377dd9cb32a909dde5b3e1e16cf41fe90a6
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/boolean.out" 2> "$RUNNER_TEMP/boolean.err"
+          test ! -s "$RUNNER_TEMP/boolean.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/boolean.out"
+          cat "$RUNNER_TEMP/boolean.out"
+          test -z "$(git status --porcelain)"
+          echo 'BOOLEAN_EFFECT_ABSTRACT_PASS obligations=4 mutants=3 positive_controls=1'
+      - name: Verify two-slot aggregate Store quota and retirement
+        run: |
+          set -euo pipefail
+          src=models/two-store-quota.smt2
+          test "$(git hash-object "$src")" = 7caf7f69deca120083a7696452919888a0a19622
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/store-quota.out" 2> "$RUNNER_TEMP/store-quota.err"
+          test ! -s "$RUNNER_TEMP/store-quota.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/store-quota.out"
+          cat "$RUNNER_TEMP/store-quota.out"
+          test -z "$(git status --porcelain)"
+          echo 'TWO_STORE_QUOTA_ABSTRACT_PASS obligations=7 mutants=2 positive_controls=1'
+      - name: Verify Store incarnation fences and generation exhaustion
+        run: |
+          set -euo pipefail
+          src=models/store-generation.smt2
+          test "$(git hash-object "$src")" = e03d5c20758f5dd1b55687ce2326c441a5aca81b
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/store-generation.out" 2> "$RUNNER_TEMP/store-generation.err"
+          test ! -s "$RUNNER_TEMP/store-generation.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/store-generation.out"
+          cat "$RUNNER_TEMP/store-generation.out"
+          test -z "$(git status --porcelain)"
+          echo 'STORE_GENERATION_ABSTRACT_PASS obligations=6 mutants=2 positive_controls=1'
+      - name: Verify aggregate quota and incarnation composition
+        run: |
+          set -euo pipefail
+          src=models/store-quota-generation-composition.smt2
+          test "$(git hash-object "$src")" = 9818ed4234a7d6ce13d0bc494fe14c059c8fc4ad
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/store-composition.out" 2> "$RUNNER_TEMP/store-composition.err"
+          test ! -s "$RUNNER_TEMP/store-composition.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/store-composition.out"
+          cat "$RUNNER_TEMP/store-composition.out"
+          test -z "$(git status --porcelain)"
+          echo 'STORE_QUOTA_GENERATION_COMPOSITION_ABSTRACT_PASS obligations=6 mutants=2 positive_controls=1'
+      - name: Replay bounded CAS reservation histories
+        run: |
+          set -euo pipefail
+          src=models/reservation-cas-history.mjs
+          test "$(git hash-object "$src")" = 5cb6d09fed0a4fab589b61d00e093923cd382963
+          timeout 60s node "$src"
+          test -z "$(git status --porcelain)"
+      - name: Verify full-width reservation and version word arithmetic
+        run: |
+          set -euo pipefail
+          src=models/reservation-word-arithmetic.smt2
+          test "$(git hash-object "$src")" = 052f5cea589e18a4d6cb06992f854723f12d8d68
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/reservation-word.out" 2> "$RUNNER_TEMP/reservation-word.err"
+          test ! -s "$RUNNER_TEMP/reservation-word.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/reservation-word.out"
+          cat "$RUNNER_TEMP/reservation-word.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify reservation refund ABA identity fence
+        run: |
+          set -euo pipefail
+          src=models/reservation-aba.smt2
+          test "$(git hash-object "$src")" = 806dc62e387116591b4010652549493ec778fff5
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/reservation-aba.out" 2> "$RUNNER_TEMP/reservation-aba.err"
+          test ! -s "$RUNNER_TEMP/reservation-aba.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/reservation-aba.out"
+          cat "$RUNNER_TEMP/reservation-aba.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify full-width version drain credits
+        run: |
+          set -euo pipefail
+          src=models/reservation-drain-credit.smt2
+          test "$(git hash-object "$src")" = b380fd4c95d932d00384cdf2adf70a12d4e54940
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/drain-credit.out" 2> "$RUNNER_TEMP/drain-credit.err"
+          test ! -s "$RUNNER_TEMP/drain-credit.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/drain-credit.out"
+          cat "$RUNNER_TEMP/drain-credit.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify independent actor identity and slot retirement at exhaustion
+        run: |
+          set -euo pipefail
+          src=models/retirement-identity-separation.smt2
+          test "$(git hash-object "$src")" = e27cbf4d0851bcbcce6b5a63f4082056a9dbf3db
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/retirement-identity.out" 2> "$RUNNER_TEMP/retirement-identity.err"
+          test ! -s "$RUNNER_TEMP/retirement-identity.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/retirement-identity.out"
+          cat "$RUNNER_TEMP/retirement-identity.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify full-width serialized receipt refunds
+        run: |
+          set -euo pipefail
+          src=models/refund-commutativity.smt2
+          test "$(git hash-object "$src")" = bc791edb480c32d1d42d0916a590707688d1170e
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/refund-commute.out" 2> "$RUNNER_TEMP/refund-commute.err"
+          test ! -s "$RUNNER_TEMP/refund-commute.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/refund-commute.out"
+          cat "$RUNNER_TEMP/refund-commute.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify backing bytes covered until physical quiescence
+        run: |
+          set -euo pipefail
+          src=models/physical-backing-refinement.smt2
+          test "$(git hash-object "$src")" = a18cb4e16e5d7ee5eb3551b40c4b9bc10d74de86
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/physical-backing.out" 2> "$RUNNER_TEMP/physical-backing.err"
+          test ! -s "$RUNNER_TEMP/physical-backing.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/physical-backing.out"
+          cat "$RUNNER_TEMP/physical-backing.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify pin debt and physical quiescence
+        run: |
+          set -euo pipefail
+          src=models/pin-quiescence.smt2
+          test "$(git hash-object "$src")" = 18ecbd9c859f933cba8e1daade047ec83490d061
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/pin-quiescence.out" 2> "$RUNNER_TEMP/pin-quiescence.err"
+          test ! -s "$RUNNER_TEMP/pin-quiescence.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/pin-quiescence.out"
+          cat "$RUNNER_TEMP/pin-quiescence.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify full-width affine pin receipts
+        run: |
+          set -euo pipefail
+          src=models/affine-pin-receipts.smt2
+          test "$(git hash-object "$src")" = 7a1d2cbe8e0b4a9cb86da3e8e73046047b729d05
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/affine-pin.out" 2> "$RUNNER_TEMP/affine-pin.err"
+          test ! -s "$RUNNER_TEMP/affine-pin.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/affine-pin.out"
+          cat "$RUNNER_TEMP/affine-pin.out"
+          test -z "$(git status --porcelain)"
+      - name: Verify local trap refund with live peer Stores
+        run: |
+          set -euo pipefail
+          src=models/store-trap-locality.smt2
+          test "$(git hash-object "$src")" = 1c6a6f8ea72d71763de147318c6ef987922344cc
+          timeout 60s z3 -smt2 "$src" > "$RUNNER_TEMP/store-trap.out" 2> "$RUNNER_TEMP/store-trap.err"
+          test ! -s "$RUNNER_TEMP/store-trap.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/store-trap.out"
+          cat "$RUNNER_TEMP/store-trap.out"
+          test -z "$(git status --porcelain)"
